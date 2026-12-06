@@ -2606,48 +2606,40 @@
 
         async function muatRiwayatBarangDetail(itemId) {
             try {
-                const kodeBarang = barangDetailAktif?.kode || barangDetailAktif?.code || '';
-                let query = supabaseClient
+                const kodeBarang = String(barangDetailAktif?.kode || barangDetailAktif?.code || barangDetailAktif?.kode_barang || '').trim();
+                const namaBarang = String(barangDetailAktif?.nama || barangDetailAktif?.name || barangDetailAktif?.nama_barang || '').trim();
+
+                // Ambil 100 transaksi terbaru dari view/tabel tanpa filter ketat agar tidak error beda nama kolom
+                let { data, error } = await supabaseClient
                     .from('v_transaksi_lengkap')
                     .select('*')
                     .order('tgl', { ascending: false })
-                    .limit(25);
+                    .limit(100);
 
-                if (itemId != null && kodeBarang) {
-                    query = query.or(`item_id.eq.${itemId},kode_barang.eq.${kodeBarang}`);
-                } else if (itemId != null) {
-                    query = query.eq('item_id', itemId);
-                } else if (kodeBarang) {
-                    query = query.eq('kode_barang', kodeBarang);
+                if (error || !data) {
+                    const fallback = await supabaseClient
+                        .from('transactions')
+                        .select('*')
+                        .order('created_at', { ascending: false })
+                        .limit(100);
+                    data = fallback.data || [];
                 }
 
-                const { data, error } = await query;
-                if (error) throw error;
-
-                // Fallback jika view v_transaksi_lengkap tidak punya kolom kode_barang
-                if ((!data || data.length === 0) && Array.isArray(transactionsData) && transactionsData.length > 0) {
-                    riwayatBarangDetailData = transactionsData.filter(t =>
-                        (t.item_id != null && itemId != null && String(t.item_id) === String(itemId)) ||
-                        (kodeBarang && String(t.kode_barang || t.item_code || '').trim() === String(kodeBarang).trim())
-                    );
-                } else {
-                    riwayatBarangDetailData = data || [];
-                }
-
-                renderSummaryDetailBarang();
-                renderRiwayatBarangDetail();
+                riwayatBarangDetailData = (data || []).filter(t => {
+                    const matchId = itemId != null && t.item_id != null && String(t.item_id) === String(itemId);
+                    const tKode = String(t.kode_barang || t.item_code || t.kode || '').trim();
+                    const matchKode = kodeBarang !== '' && tKode === kodeBarang;
+                    const tNama = String(t.nama_barang || t.item_name || t.nama || '').trim();
+                    const matchNama = namaBarang !== '' && tNama === namaBarang;
+                    return matchId || matchKode || matchNama;
+                });
             } catch (err) {
                 console.error('Error load riwayat:', err);
-                const kodeBarang = barangDetailAktif?.kode || barangDetailAktif?.code || '';
-                if (Array.isArray(transactionsData)) {
-                    riwayatBarangDetailData = transactionsData.filter(t =>
-                        (t.item_id != null && itemId != null && String(t.item_id) === String(itemId)) ||
-                        (kodeBarang && String(t.kode_barang || t.item_code || '').trim() === String(kodeBarang).trim())
-                    );
-                }
-                renderSummaryDetailBarang();
-                renderRiwayatBarangDetail();
+                riwayatBarangDetailData = [];
             }
+
+            if (typeof renderSummaryDetailBarang === 'function') renderSummaryDetailBarang();
+            if (typeof renderRiwayatBarangDetail === 'function') renderRiwayatBarangDetail();
         }
 
         function renderRiwayatBarangDetail() {
