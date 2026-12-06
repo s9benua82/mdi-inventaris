@@ -2606,18 +2606,47 @@
 
         async function muatRiwayatBarangDetail(itemId) {
             try {
-                const { data, error } = await supabaseClient
+                const kodeBarang = barangDetailAktif?.kode || barangDetailAktif?.code || '';
+                let query = supabaseClient
                     .from('v_transaksi_lengkap')
                     .select('*')
-                    .eq('item_id', itemId)
                     .order('tgl', { ascending: false })
                     .limit(25);
 
+                if (itemId != null && kodeBarang) {
+                    query = query.or(`item_id.eq.${itemId},kode_barang.eq.${kodeBarang}`);
+                } else if (itemId != null) {
+                    query = query.eq('item_id', itemId);
+                } else if (kodeBarang) {
+                    query = query.eq('kode_barang', kodeBarang);
+                }
+
+                const { data, error } = await query;
                 if (error) throw error;
-                riwayatBarangDetailData = data || [];
+
+                // Fallback jika view v_transaksi_lengkap tidak punya kolom kode_barang
+                if ((!data || data.length === 0) && Array.isArray(transactionsData) && transactionsData.length > 0) {
+                    riwayatBarangDetailData = transactionsData.filter(t =>
+                        (t.item_id != null && itemId != null && String(t.item_id) === String(itemId)) ||
+                        (kodeBarang && String(t.kode_barang || t.item_code || '').trim() === String(kodeBarang).trim())
+                    );
+                } else {
+                    riwayatBarangDetailData = data || [];
+                }
+
+                renderSummaryDetailBarang();
                 renderRiwayatBarangDetail();
             } catch (err) {
                 console.error('Error load riwayat:', err);
+                const kodeBarang = barangDetailAktif?.kode || barangDetailAktif?.code || '';
+                if (Array.isArray(transactionsData)) {
+                    riwayatBarangDetailData = transactionsData.filter(t =>
+                        (t.item_id != null && itemId != null && String(t.item_id) === String(itemId)) ||
+                        (kodeBarang && String(t.kode_barang || t.item_code || '').trim() === String(kodeBarang).trim())
+                    );
+                }
+                renderSummaryDetailBarang();
+                renderRiwayatBarangDetail();
             }
         }
 
