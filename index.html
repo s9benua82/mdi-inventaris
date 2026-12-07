@@ -478,6 +478,17 @@
         </div>
     </div>
 
+    <!-- MODAL DETAIL BERITA ACARA OPNAME -->
+    <div id="modalDetailOpnameLog" class="fixed inset-0 z-[150] hidden flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 opacity-0 transition-opacity duration-300">
+        <div class="bg-white dark:bg-slate-900 w-full max-w-lg rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 overflow-hidden transform scale-95 transition-transform duration-300">
+            <div class="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center">
+                <h3 class="text-lg font-bold text-slate-900 dark:text-white"><i class="fa-solid fa-clipboard-list text-indigo-600 mr-2"></i>Berita Acara Stock Opname</h3>
+                <button onclick="tutupModal('modalDetailOpnameLog')" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-xl"></i></button>
+            </div>
+            <div id="detailOpnameLogBody" class="p-6 space-y-4 max-h-[75vh] overflow-y-auto text-xs"></div>
+        </div>
+    </div>
+
     <!-- CONTAINER KHUSUS CETAK LABEL QR (HIDDEN DI LAYAR, TAMPIL SAAT PRINT) -->
     <div id="printQrArea" class="hidden"></div>
 
@@ -1050,6 +1061,36 @@
                     </div>
                 </div>
 
+                <!-- RIWAYAT BERITA ACARA AUDIT OPNAME -->
+                    <div class="mt-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+                        <div class="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div>
+                                <h3 class="font-bold text-slate-900 dark:text-white text-sm">
+                                    <i class="fa-solid fa-file-signature text-indigo-600 mr-2"></i>Riwayat Berita Acara Stock Opname
+                                </h3>
+                                <p class="text-[11px] text-slate-500">Arsip otomatis hasil audit bulanan (aset fisik & koreksi stok).</p>
+                            </div>
+                            <button type="button" onclick="muatRiwayatOpname()" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-xl transition self-start sm:self-auto">
+                                <i class="fa-solid fa-rotate mr-1"></i> Muat Ulang Log
+                            </button>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse min-w-[750px]">
+                                <thead>
+                                    <tr class="bg-slate-50 dark:bg-slate-800/50 text-slate-500 text-xs font-bold uppercase border-b border-slate-200 dark:border-slate-800">
+                                        <th class="py-3 px-4">Waktu Audit</th>
+                                        <th class="py-3 px-4">Periode & Lokasi</th>
+                                        <th class="py-3 px-4 text-center">Jenis</th>
+                                        <th class="py-3 px-4">Ringkasan Hasil</th>
+                                        <th class="py-3 px-4">Auditor</th>
+                                        <th class="py-3 px-4 text-center">Detail</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="opnameLogTableBody" class="divide-y divide-slate-100 dark:divide-slate-800 text-xs"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                
                 <!-- HALAMAN: USER MANAGEMENT -->
                 <div id="page-users" class="page">
                     <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
@@ -2917,18 +2958,24 @@
         let html5QrScanner = null;
         let scannedUnitCodes = new Set();
 
-        function initOpnamePage() {
-            const selLok = document.getElementById('opnameLokasiSelect');
-            selLok.innerHTML = daftarLokasi.map(l => `<option value="${l.id}">${l.nama}</option>`).join('');
+        let opnameLogsCache = [];
 
-            const selStok = document.getElementById('opnameStokItemSelect');
-            const barangStok = inventoryData.filter(i => i.tipe === 'stok');
-            selStok.innerHTML = '<option value="" disabled selected>-- Pilih barang tipe stok --</option>' +
-                barangStok.map(i => `<option value="${i.itemId}">[${i.kode}] ${i.nama} (Sistem: ${formatNumber(i.stok)} ${i.satuan})</option>`).join('');
+     function getPeriodeBulanIni() {
+         return new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+     }
 
-            renderOpnamePage();
-        }
+     function initOpnamePage() {
+         const selLok = document.getElementById('opnameLokasiSelect');
+         selLok.innerHTML = daftarLokasi.map(l => `<option value="${l.id}">${l.nama}</option>`).join('');
 
+         const selStok = document.getElementById('opnameStokItemSelect');
+         const barangStok = inventoryData.filter(i => i.tipe === 'stok');
+         selStok.innerHTML = '<option value="" disabled selected>-- Pilih barang tipe stok --</option>' +
+             barangStok.map(i => `<option value="${i.itemId}">[${i.kode}] ${i.nama} (Sistem: ${formatNumber(i.stok)} ${i.satuan})</option>`).join('');
+
+         renderOpnamePage();
+         muatRiwayatOpname();
+     }
         async function mulaiKameraOpname() {
             try {
                 document.getElementById('qrReaderPlaceholder').classList.add('hidden');
@@ -3048,11 +3095,13 @@
         async function simpanHasilOpnameKeDatabase() {
             if (!canEdit()) return showToast('Silakan login sebagai Admin/Operator', 'error');
             const targetLokId = parseInt(document.getElementById('opnameLokasiSelect').value);
-            const pindahanTerpindai = unitsData.filter(u => u.location_id !== targetLokId && scannedUnitCodes.has(u.kode_unit));
+            const lokasiObj = daftarLokasi.find(l => l.id === targetLokId);
+            const lokasiNama = lokasiObj ? lokasiObj.nama : 'Lokasi Tidak Diketahui';
 
-            if (pindahanTerpindai.length === 0) {
-                return showToast('Semua unit terpindai sudah sesuai dengan lokasinya.', 'success');
-            }
+            const terdaftarDiLokasi = unitsData.filter(u => u.location_id === targetLokId && u.status === 'Aktif');
+            const ditemukanDiLokasi = terdaftarDiLokasi.filter(u => scannedUnitCodes.has(u.kode_unit));
+            const belumDitemukan = terdaftarDiLokasi.filter(u => !scannedUnitCodes.has(u.kode_unit));
+            const pindahanTerpindai = unitsData.filter(u => u.location_id !== targetLokId && scannedUnitCodes.has(u.kode_unit));
 
             try {
                 for (const u of pindahanTerpindai) {
@@ -3069,17 +3118,40 @@
                         qty: 1,
                         dari_lokasi: u.location_id,
                         ke_lokasi: targetLokId,
-                        catatan: 'Sinkronisasi Lokasi via Stock Opname',
+                        catatan: `Sinkronisasi Lokasi via Stock Opname (${getPeriodeBulanIni()})`,
                         user_id: currentUser ? currentUser.id : null
                     }]);
                 }
 
-                showToast(`${pindahanTerpindai.length} unit berhasil disinkronkan ke lokasi baru!`, 'success');
+                const rincianTemuan = [
+                    ...belumDitemukan.map(u => ({ kode: u.kode_unit, nama: u.items?.nama || '-', status: 'Belum Ditemukan' })),
+                    ...pindahanTerpindai.map(u => ({ kode: u.kode_unit, nama: u.items?.nama || '-', status: `Pindah dari ${u.locations?.nama || '-'}` }))
+                ];
+
+                const { error: logErr } = await supabaseClient.from('opname_logs').insert([{
+                    tgl: new Date().toISOString(),
+                    periode: getPeriodeBulanIni(),
+                    location_id: targetLokId,
+                    lokasi_nama: lokasiNama,
+                    jenis_opname: 'ASET',
+                    total_terdaftar: terdaftarDiLokasi.length,
+                    total_ditemukan: ditemukanDiLokasi.length,
+                    total_belum_ditemukan: belumDitemukan.length,
+                    total_dipindahkan: pindahanTerpindai.length,
+                    ringkasan_temuan: rincianTemuan,
+                    catatan: `Audit lokasi ${lokasiNama}: ${ditemukanDiLokasi.length}/${terdaftarDiLokasi.length} cocok, ${belumDitemukan.length} belum ditemukan, ${pindahanTerpindai.length} disinkronkan.`,
+                    auditor_email: currentUser ? currentUser.email : '-',
+                    user_id: currentUser ? currentUser.id : null
+                }]);
+                if (logErr) throw logErr;
+
+                showToast(`Berita acara opname ${lokasiNama} berhasil disimpan ke sistem!`, 'success');
                 await muatDataDariSupabase();
                 await muatUnits();
                 renderOpnamePage();
+                await muatRiwayatOpname();
             } catch (err) {
-                showToast('Gagal sinkronisasi opname: ' + err.message, 'error');
+                showToast('Gagal menyimpan hasil opname: ' + err.message, 'error');
             }
         }
 
@@ -3107,30 +3179,154 @@
             if (isNaN(fisik) || fisik < 0) return showToast('Nilai hasil ukur fisik tidak valid', 'error');
 
             const selisih = fisik - barang.stok;
-            if (selisih === 0) return showToast('Stok fisik sudah sama dengan stok sistem.', 'info');
-
             const targetLokId = parseInt(document.getElementById('opnameLokasiSelect').value) || (daftarLokasi[0]?.id || null);
+            const lokasiObj = daftarLokasi.find(l => l.id === targetLokId);
+            const lokasiNama = lokasiObj ? lokasiObj.nama : 'Gudang / Tangki';
 
             try {
-                const { error } = await supabaseClient.from('transactions').insert([{
+                if (selisih !== 0) {
+                    const { error } = await supabaseClient.from('transactions').insert([{
+                        tgl: new Date().toISOString(),
+                        tipe: selisih > 0 ? 'Masuk' : 'Keluar',
+                        item_id: itemId,
+                        qty: Math.abs(selisih),
+                        dari_lokasi: selisih < 0 ? targetLokId : null,
+                        ke_lokasi: selisih > 0 ? targetLokId : null,
+                        catatan: `Penyesuaian Stock Opname (${barang.stok} → ${fisik})${catatan ? ': ' + catatan : ''}`,
+                        user_id: currentUser ? currentUser.id : null
+                    }]);
+                    if (error) throw error;
+                }
+
+                await supabaseClient.from('opname_logs').insert([{
                     tgl: new Date().toISOString(),
-                    tipe: selisih > 0 ? 'Masuk' : 'Keluar',
-                    item_id: itemId,
-                    qty: Math.abs(selisih),
-                    dari_lokasi: selisih < 0 ? targetLokId : null,
-                    ke_lokasi: selisih > 0 ? targetLokId : null,
-                    catatan: `Penyesuaian Stock Opname (${barang.stok} → ${fisik})${catatan ? ': ' + catatan : ''}`,
+                    periode: getPeriodeBulanIni(),
+                    location_id: targetLokId,
+                    lokasi_nama: lokasiNama,
+                    jenis_opname: 'STOK',
+                    total_terdaftar: 1,
+                    total_ditemukan: 1,
+                    total_belum_ditemukan: 0,
+                    total_dipindahkan: 0,
+                    ringkasan_temuan: [{
+                        kode: barang.kode,
+                        nama: barang.nama,
+                        status: `Sistem: ${formatNumber(barang.stok)} ${barang.satuan} | Fisik: ${formatNumber(fisik)} ${barang.satuan} (Selisih: ${selisih > 0 ? '+' : ''}${formatNumber(selisih)})`
+                    }],
+                    catatan: catatan || (selisih === 0 ? `Stok ${barang.nama} sesuai fisik (${formatNumber(fisik)} ${barang.satuan})` : `Koreksi stok ${barang.nama}`),
+                    auditor_email: currentUser ? currentUser.email : '-',
                     user_id: currentUser ? currentUser.id : null
                 }]);
-                if (error) throw error;
 
-                showToast('Penyesuaian stok berhasil disimpan!', 'success');
+                showToast('Hasil opname stok tercatat di Berita Acara!', 'success');
                 document.getElementById('opnameStokCatatan').value = '';
                 await muatDataDariSupabase();
                 initOpnamePage();
             } catch (err) {
                 showToast('Gagal menyimpan penyesuaian stok: ' + err.message, 'error');
             }
+        }
+
+        async function muatRiwayatOpname() {
+            const tbody = document.getElementById('opnameLogTableBody');
+            if (!tbody) return;
+
+            try {
+                const { data, error } = await supabaseClient
+                    .from('opname_logs')
+                    .select('*')
+                    .order('id', { ascending: false })
+                    .limit(50);
+                if (error) throw error;
+
+                opnameLogsCache = data || [];
+                if (opnameLogsCache.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="6" class="py-8 text-center text-slate-400">Belum ada berita acara stock opname yang tersimpan.</td></tr>';
+                    return;
+                }
+
+                tbody.innerHTML = opnameLogsCache.map(log => {
+                    const d = new Date(log.tgl);
+                    const waktu = d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) +
+                        ' ' + d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+                    const isAset = log.jenis_opname === 'ASET';
+                    const jenisBadge = isAset
+                        ? '<span class="px-2 py-0.5 rounded bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 font-bold">ASET</span>'
+                        : '<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 font-bold">STOK</span>';
+
+                    const ringkasan = isAset
+                        ? `<span class="text-emerald-600 font-bold">${log.total_ditemukan}/${log.total_terdaftar} Cocok</span> • <span class="text-rose-600 font-semibold">${log.total_belum_ditemukan} Hilang/Belum Scan</span>${log.total_dipindahkan > 0 ? ` • <span class="text-amber-600 font-semibold">${log.total_dipindahkan} Pindah</span>` : ''}`
+                        : `<span>${log.catatan || '-'}</span>`;
+
+                    return `
+                        <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                            <td class="py-3 px-4 text-slate-500">${waktu}</td>
+                            <td class="py-3 px-4">
+                                <p class="font-bold text-slate-800 dark:text-slate-200">${log.periode}</p>
+                                <p class="text-[11px] text-slate-500"><i class="fa-solid fa-location-dot text-rose-500 mr-1"></i>${log.lokasi_nama}</p>
+                            </td>
+                            <td class="py-3 px-4 text-center">${jenisBadge}</td>
+                            <td class="py-3 px-4">${ringkasan}</td>
+                            <td class="py-3 px-4 text-slate-500 font-mono">${(log.auditor_email || '-').split('@')[0]}</td>
+                            <td class="py-3 px-4 text-center">
+                                <button type="button" onclick="bukaDetailOpnameLog(${log.id})" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-700 dark:bg-slate-800 font-semibold transition">
+                                    <i class="fa-solid fa-eye mr-1"></i>Lihat
+                                </button>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+            } catch (err) {
+                tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-rose-500">Tabel opname_logs belum dibuat atau gagal dimuat: ${err.message}</td></tr>`;
+            }
+        }
+
+        function bukaDetailOpnameLog(logId) {
+            const log = opnameLogsCache.find(x => x.id === logId);
+            if (!log) return;
+
+            const temuan = Array.isArray(log.ringkasan_temuan) ? log.ringkasan_temuan : [];
+            const d = new Date(log.tgl).toLocaleString('id-ID');
+
+            document.getElementById('detailOpnameLogBody').innerHTML = `
+                <div class="p-3.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-900/50 space-y-1">
+                    <div class="flex justify-between">
+                        <span class="text-slate-500">Periode Audit:</span>
+                        <span class="font-bold text-slate-900 dark:text-white">${log.periode}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-500">Lokasi Audit:</span>
+                        <span class="font-bold text-slate-900 dark:text-white">${log.lokasi_nama}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-500">Waktu Simpan:</span>
+                        <span class="font-semibold">${d}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-500">Petugas Auditor:</span>
+                        <span class="font-mono font-semibold">${log.auditor_email || '-'}</span>
+                    </div>
+                </div>
+                <div>
+                    <p class="font-bold text-slate-700 dark:text-slate-300 mb-2">Catatan & Rincian Temuan:</p>
+                    <p class="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 mb-3 text-slate-600 dark:text-slate-300">${log.catatan || '-'}</p>
+                    ${temuan.length === 0
+                        ? '<p class="text-center py-4 text-emerald-600 font-semibold"><i class="fa-solid fa-circle-check mr-1"></i>Seluruh item cocok 100%, tidak ada selisih.</p>'
+                        : `<div class="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                            ${temuan.map(t => `
+                                <div class="p-2.5 flex items-center justify-between gap-2 bg-white dark:bg-slate-900">
+                                    <div>
+                                        <span class="font-mono font-bold text-slate-800 dark:text-white">${t.kode}</span>
+                                        <span class="text-slate-500 ml-1">${t.nama}</span>
+                                    </div>
+                                    <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold text-[11px]">${t.status}</span>
+                                </div>
+                            `).join('')}
+                        </div>`
+                    }
+                </div>
+            `;
+            bukaModal('modalDetailOpnameLog');
         }
 
         // ==========================================
