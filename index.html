@@ -208,7 +208,7 @@
                     <p id="trxInfoStok" class="text-xs font-semibold text-blue-600 dark:text-blue-400 mt-1.5 hidden"></p>
                 </div>
 
-                <!-- Pilihan Unit Khusus jika barang bertipe ASET -->
+                <!-- Pilihan Unit Khusus jika barang bertipe ASET (Hanya saat Keluar/Pindah) -->
                 <div id="boxTrxUnitAset" class="hidden">
                     <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">Pilih Unit Fisik *</label>
                     <select id="trxUnitSelect" onchange="onTrxUnitChange()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm outline-none">
@@ -774,9 +774,6 @@
                                 <button id="btnDetailCatatTransaksi" onclick="bukaTransaksiDariDetail()" class="hidden px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition shadow-sm">
                                     <i class="fa-solid fa-arrow-right-arrow-left mr-1"></i> Catat Transaksi
                                 </button>
-                                <button id="btnDetailTambahUnit" onclick="bukaTambahUnitDariDetail()" class="hidden px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl transition shadow-sm">
-                                    <i class="fa-solid fa-plus mr-1"></i> Tambah Unit
-                                </button>
                                 <button onclick="bukaCetakQrDariDetailBarang()" class="px-3 py-2 bg-purple-100 hover:bg-purple-200 text-purple-700 dark:bg-purple-950/50 dark:text-purple-300 text-xs font-bold rounded-xl transition">
                                     <i class="fa-solid fa-qrcode mr-1"></i> Cetak QR
                                 </button>
@@ -1190,7 +1187,6 @@
         };
 
         async function gantiHalaman(page) {
-            // Matikan kamera opname otomatis jika berpindah ke halaman lain
             if (halamanAktif === 'opname' && page !== 'opname') {
                 await hentikanKameraOpname();
             }
@@ -1288,7 +1284,6 @@
                 badge.innerHTML = '<i class="fa-solid fa-globe text-emerald-500 mr-1"></i> Mode Tamu (Read-Only)';
             }
 
-            // Toggle tombol aksi berdasarkan role
             const isDetailArsip = barangDetailAktif?.status === 'Arsip';
             const actionBtnIds = [
                 'btnTambahUnit',
@@ -1317,7 +1312,6 @@
                 }
             }
 
-            // Re-render tabel agar tombol aksi baris ikut menyesuaikan role
             renderUnit();
             if (barangDetailAktif) renderUnitBarangDetail();
         }
@@ -1357,7 +1351,6 @@
             await cekSesiAktif();
         }
 
-        // Verifikasi password sebelum menjalankan aksi sensitif (Arsip / Hapus)
         function mintaVerifikasiKeamanan(deskripsi, callback) {
             if (!currentUser) return showToast("Silakan login terlebih dahulu!", "error");
             pendingVerifiedAction = callback;
@@ -1410,7 +1403,6 @@
                 const { data: lokData } = await supabaseClient.from('locations').select('id, nama').order('nama');
                 daftarLokasi = lokData || [];
 
-                // Ambil status langsung dari tabel items agar item berstatus 'Arsip' pasti terdeteksi meskipun view v_ringkasan_barang tidak memuat kolom status
                 const { data: itemStatusRows } = await supabaseClient.from('items').select('id, status');
                 const statusMap = new Map((itemStatusRows || []).map(r => [r.id, r.status || 'Aktif']));
 
@@ -1437,7 +1429,11 @@
                 inventoryData = allItems.filter(i => i.status !== 'Arsip');
                 archivedInventoryData = allItems.filter(i => i.status === 'Arsip');
 
-                const { data: transData } = await supabaseClient.from('v_transaksi_lengkap').select('*').order('created_at', { ascending: false });
+                // Urutkan berdasarkan ID terbaru agar input terakhir selalu berada di posisi paling atas
+                const { data: transData } = await supabaseClient
+                    .from('v_transaksi_lengkap')
+                    .select('*')
+                    .order('id', { ascending: false });
                 riwayatData = transData || [];
 
                 populateMasterDropdown();
@@ -1467,7 +1463,6 @@
                 else perKat[kat].stok += i.stok;
             });
 
-            // Baris paling atas: Total Item (disatukan dari kartu statistik atas)
             const totalItemHeaderHtml = `
                 <div onclick="gantiHalaman('master')" class="flex items-center justify-between p-3.5 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200/80 dark:border-indigo-900/60 cursor-pointer hover:opacity-95 transition">
                     <div class="flex items-center gap-3">
@@ -1513,7 +1508,7 @@
                     </div>
                 `).join('');
 
-            // 5 Transaksi Terakhir (Dinamis setiap ada item masuk, keluar, atau pindah)
+            // 5 Transaksi Terakhir
             const recentTrxEl = document.getElementById('dashboardRecentTrx');
             if (recentTrxEl) {
                 const limaTerakhir = (riwayatData || []).slice(0, 5);
@@ -1723,7 +1718,6 @@
 
                 if (error) throw error;
 
-                // Jika tipe stok dan ada stok awal > 0, catat transaksi Masuk pertama
                 if (tipe === 'stok' && stokAwal > 0 && insertedItem?.id) {
                     const { error: trxErr } = await supabaseClient
                         .from('transactions')
@@ -1844,26 +1838,25 @@
         }
 
         function updateFormTransaksiUI() {
-         const tipe = document.querySelector('input[name="trxTipe"]:checked')?.value || 'Masuk';
-         const boxDari = document.getElementById('boxTrxDariLokasi');
-         const boxKe = document.getElementById('boxTrxKeLokasi');
+            const tipe = document.querySelector('input[name="trxTipe"]:checked')?.value || 'Masuk';
+            const boxDari = document.getElementById('boxTrxDariLokasi');
+            const boxKe = document.getElementById('boxTrxKeLokasi');
 
-         if (tipe === 'Masuk') {
-             boxDari.classList.add('hidden');
-             boxKe.classList.remove('hidden');
-         } else if (tipe === 'Keluar') {
-             boxDari.classList.remove('hidden');
-             boxKe.classList.add('hidden');
-         } else {
-             boxDari.classList.remove('hidden');
-             boxKe.classList.remove('hidden');
-         }
+            if (tipe === 'Masuk') {
+                boxDari.classList.add('hidden');
+                boxKe.classList.remove('hidden');
+            } else if (tipe === 'Keluar') {
+                boxDari.classList.remove('hidden');
+                boxKe.classList.add('hidden');
+            } else {
+                boxDari.classList.remove('hidden');
+                boxKe.classList.remove('hidden');
+            }
 
-         // Perbarui tampilan pilihan unit & kolom Qty jika barang sudah terpilih
-         if (document.getElementById('trxBarangSelect')?.value) {
-             onTrxBarangChange();
-         }
-     }
+            if (document.getElementById('trxBarangSelect')?.value) {
+                onTrxBarangChange();
+            }
+        }
 
         function onTrxBarangChange() {
             const itemId = parseInt(document.getElementById('trxBarangSelect').value);
@@ -1886,19 +1879,19 @@
                 qtyInput.value = '';
                 qtyInput.placeholder = `Jumlah (${barang.satuan})`;
             } else {
-            const tipeTrxAktif = document.querySelector('input[name="trxTipe"]:checked')?.value || 'Masuk';
-            if (tipeTrxAktif === 'Masuk') {
-                infoEl.textContent = `Barang tipe ASET (${barang.totalUnit} unit aktif). Masukkan jumlah unit baru yang akan dibuat otomatis:`;
-                boxUnit.classList.add('hidden');
-                qtyInput.readOnly = false;
-                qtyInput.value = qtyInput.value || 1;
-                qtyInput.placeholder = 'Jumlah unit baru (misal: 3)';
-            } else {
-                infoEl.textContent = `Barang tipe ASET (${barang.totalUnit} unit aktif). Pilih unit fisik di bawah:`;
-                boxUnit.classList.remove('hidden');
-                qtyInput.value = 1;
-                qtyInput.readOnly = true;
-            }
+                const tipeTrxAktif = document.querySelector('input[name="trxTipe"]:checked')?.value || 'Masuk';
+                if (tipeTrxAktif === 'Masuk') {
+                    infoEl.textContent = `Barang tipe ASET (${barang.totalUnit} unit aktif). Masukkan jumlah unit baru yang akan dibuat otomatis:`;
+                    boxUnit.classList.add('hidden');
+                    qtyInput.readOnly = false;
+                    qtyInput.value = qtyInput.value || 1;
+                    qtyInput.placeholder = 'Jumlah unit baru (misal: 3)';
+                } else {
+                    infoEl.textContent = `Barang tipe ASET (${barang.totalUnit} unit aktif). Pilih unit fisik di bawah:`;
+                    boxUnit.classList.remove('hidden');
+                    qtyInput.value = 1;
+                    qtyInput.readOnly = true;
+                }
 
                 const unitBarangIni = unitsData.filter(u => u.item_id === itemId && u.status === 'Aktif');
                 const selUnit = document.getElementById('trxUnitSelect');
@@ -1934,7 +1927,6 @@
 
             if (!qty || qty <= 0) return showToast('Jumlah (Qty) harus lebih dari 0', 'error');
 
-            // Validasi stok keluar / pindah untuk barang tipe stok
             if (barang.tipe === 'stok' && (tipe === 'Keluar' || tipe === 'Pindah')) {
                 if (qty > barang.stok) {
                     return showToast(`Stok tidak mencukupi! Sisa stok hanya ${formatNumber(barang.stok)} ${barang.satuan}`, 'error');
@@ -1957,48 +1949,55 @@
             btn.disabled = true;
 
             try {
-                // Jika transaksi MASUK untuk barang tipe ASET: buat kode unit berurutan otomatis sejumlah Qty
+                const tglIso = tglVal ? new Date(tglVal).toISOString() : new Date().toISOString();
+                const tglMasukStr = tglIso.split('T')[0];
+
+                // Transaksi MASUK untuk barang tipe ASET -> Generate kode unit berurutan otomatis
                 if (barang.tipe === 'aset' && tipe === 'Masuk') {
-                    const existingUnits = unitsData.filter(u => String(u.item_id) === String(itemId));
-                    let maxNum = 0;
-                    const prefix = `${barang.kode}-`;
-                    existingUnits.forEach(u => {
-                        const k = String(u.kode_unit || '');
-                        if (k.startsWith(prefix)) {
-                            const numPart = parseInt(k.slice(prefix.length), 10);
-                            if (!isNaN(numPart) && numPart > maxNum) maxNum = numPart;
-                        }
-                    });
+                    const jumlahUnitBaru = Math.floor(qty);
+                    if (jumlahUnitBaru < 1) throw new Error('Jumlah unit baru minimal 1');
+
+                    const { data: lastUnits } = await supabaseClient
+                        .from('item_units')
+                        .select('kode_unit')
+                        .eq('item_id', itemId)
+                        .order('kode_unit', { ascending: false })
+                        .limit(1);
+
+                    let nextNum = 1;
+                    if (lastUnits && lastUnits.length > 0) {
+                        const match = String(lastUnits[0].kode_unit || '').match(/-(\d+)$/);
+                        if (match) nextNum = parseInt(match[1], 10) + 1;
+                    }
 
                     const newUnitsPayload = [];
                     const kodeBaruList = [];
-                    for (let i = 1; i <= qty; i++) {
-                        const nextSeq = String(maxNum + i).padStart(3, '0');
-                        const kodeBaru = `${prefix}${nextSeq}`;
+                    for (let i = 0; i < jumlahUnitBaru; i++) {
+                        const kodeBaru = `${barang.kode}-${String(nextNum + i).padStart(3, '0')}`;
                         kodeBaruList.push(kodeBaru);
                         newUnitsPayload.push({
-                            item_id: itemId,
                             kode_unit: kodeBaru,
+                            item_id: itemId,
                             location_id: keLokasi || null,
-                            status: 'Aktif',
                             kondisi: 'Baik',
-                            tgl_update: new Date().toISOString()
+                            status: 'Aktif',
+                            tgl_masuk: tglMasukStr
                         });
                     }
 
                     const { data: insertedUnits, error: errUnit } = await supabaseClient
                         .from('item_units')
                         .insert(newUnitsPayload)
-                        .select();
+                        .select('id');
                     if (errUnit) throw errUnit;
 
                     const catatanOtomatis = `${catatan ? catatan + ' | ' : ''}Unit baru: ${kodeBaruList.join(', ')}`;
                     const payloadMasukAset = {
-                        tgl: tglVal ? new Date(tglVal).toISOString() : new Date().toISOString(),
+                        tgl: tglIso,
                         tipe: 'Masuk',
                         item_id: itemId,
                         unit_id: (insertedUnits && insertedUnits.length === 1) ? insertedUnits[0].id : null,
-                        qty: qty,
+                        qty: jumlahUnitBaru,
                         dari_lokasi: null,
                         ke_lokasi: keLokasi || null,
                         catatan: catatanOtomatis,
@@ -2006,11 +2005,14 @@
                     };
 
                     const { error: errTrx } = await supabaseClient.from('transactions').insert([payloadMasukAset]);
-                    if (errTrx) throw errTrx;
+                    if (errTrx) {
+                        console.error('Detail error insert transactions:', errTrx);
+                        throw errTrx;
+                    }
                 } else {
                     // Alur normal untuk barang STOK atau transaksi KELUAR / PINDAH pada ASET
                     const payload = {
-                        tgl: tglVal ? new Date(tglVal).toISOString() : new Date().toISOString(),
+                        tgl: tglIso,
                         tipe: tipe,
                         item_id: itemId,
                         unit_id: unitId,
@@ -2024,7 +2026,6 @@
                     const { error } = await supabaseClient.from('transactions').insert([payload]);
                     if (error) throw error;
 
-                    // Jika barang tipe aset dan ada perpindahan/keluar, sinkronkan lokasi/status unit
                     if (barang.tipe === 'aset' && unitId) {
                         if (tipe === 'Pindah' && keLokasi) {
                             await supabaseClient.from('item_units').update({
@@ -2033,12 +2034,13 @@
                             }).eq('id', unitId);
                         } else if (tipe === 'Keluar') {
                             await supabaseClient.from('item_units').update({
-                                status: 'Nonaktif',
+                                status: 'Dibuang',
                                 tgl_update: new Date().toISOString()
                             }).eq('id', unitId);
                         }
                     }
                 }
+
                 showToast(`Transaksi ${tipe} (${barang.nama}) berhasil dicatat!`, 'success');
                 tutupModal('modalTambahTransaksi');
 
@@ -2249,7 +2251,7 @@
                                 <button onclick="bukaDetailUnit(${u.id})" class="p-1.5 rounded-lg bg-slate-100 hover:bg-blue-100 text-slate-500 hover:text-blue-600 dark:bg-slate-800 dark:hover:bg-blue-950 transition" title="Detail"><i class="fa-solid fa-eye text-xs"></i></button>
                                 ${bolehEdit ? `
                                     <button onclick="bukaEditUnit(${u.id})" class="p-1.5 rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-500 hover:text-amber-600 dark:bg-slate-800 dark:hover:bg-amber-950 transition" title="Edit"><i class="fa-solid fa-pen text-xs"></i></button>
-                                    <button onclick="bukaHapusUnit(${u.id})" class="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-500 hover:text-rose-600 dark:bg-slate-800 dark:hover:bg-rose-950 transition" title="Buang Unit"><i class="fa-solid fa-trash text-xs"></i></button>
+                                    <button onclick="hapusUnit(${u.id}, '${u.kode_unit}')" class="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-500 hover:text-rose-600 dark:bg-slate-800 dark:hover:bg-rose-950 transition" title="Hapus"><i class="fa-solid fa-trash text-xs"></i></button>
                                 ` : ''}
                             </div>
                         </td>
@@ -2261,71 +2263,65 @@
             if (emptyEl) emptyEl.classList.toggle('hidden', filtered.length > 0);
         }
 
-        function bukaModalTambahUnit() {
+        function bukaModalTambahUnit(preselectedItemId = null) {
             if (!canEdit()) return showToast('Anda tidak memiliki akses', 'error');
             populateUnitDropdowns();
             document.getElementById('formTambahUnit').reset();
             document.getElementById('unitPreviewBox').classList.add('hidden');
+            if (preselectedItemId) {
+                document.getElementById('unitBarangSelect').value = String(preselectedItemId);
+                updateUnitPreview();
+            }
             bukaModal('modalTambahUnit');
         }
 
         async function updateUnitPreview() {
             const itemId = parseInt(document.getElementById('unitBarangSelect').value);
             const jumlah = parseInt(document.getElementById('unitJumlahInput').value) || 0;
-            const box = document.getElementById('unitPreviewBox');
-            const list = document.getElementById('unitPreviewList');
+            const previewBox = document.getElementById('unitPreviewBox');
+            const previewList = document.getElementById('unitPreviewList');
 
             if (!itemId || jumlah < 1) {
-                box.classList.add('hidden');
+                previewBox.classList.add('hidden');
                 return;
             }
 
-            const item = inventoryData.find(i => i.itemId === itemId);
-            if (!item) {
-                box.classList.add('hidden');
-                return;
+            const barang = inventoryData.find(i => i.itemId === itemId);
+            if (!barang) return;
+
+            const { data: lastUnits } = await supabaseClient
+                .from('item_units')
+                .select('kode_unit')
+                .eq('item_id', itemId)
+                .order('kode_unit', { ascending: false })
+                .limit(1);
+
+            let nextNum = 1;
+            if (lastUnits && lastUnits.length > 0) {
+                const match = String(lastUnits[0].kode_unit || '').match(/-(\d+)$/);
+                if (match) nextNum = parseInt(match[1], 10) + 1;
             }
 
-            try {
-                const { data: lastUnits } = await supabaseClient
-                    .from('item_units')
-                    .select('kode_unit')
-                    .eq('item_id', itemId)
-                    .order('kode_unit', { ascending: false })
-                    .limit(1);
-
-                let nextNum = 1;
-                if (lastUnits && lastUnits.length > 0) {
-                    const match = lastUnits[0].kode_unit.match(/-(\d+)$/);
-                    if (match) nextNum = parseInt(match[1]) + 1;
-                }
-
-                const preview = [];
-                for (let i = 0; i < jumlah; i++) {
-                    preview.push(`${item.kode}-${String(nextNum + i).padStart(3, '0')}`);
-                }
-
-                list.innerHTML = preview.map(k => `<div>• ${k}</div>`).join('');
-                box.classList.remove('hidden');
-            } catch (err) {
-                console.error(err);
+            const codes = [];
+            for (let i = 0; i < Math.min(jumlah, 100); i++) {
+                codes.push(`${barang.kode}-${String(nextNum + i).padStart(3, '0')}`);
             }
+
+            previewList.innerHTML = codes.map(c => `<div>• ${c}</div>`).join('');
+            previewBox.classList.remove('hidden');
         }
 
         async function handleTambahUnit(e) {
             e.preventDefault();
             if (!canEdit()) return showToast('Akses ditolak', 'error');
+
             const itemId = parseInt(document.getElementById('unitBarangSelect').value);
             const locationId = parseInt(document.getElementById('unitLokasiSelect').value);
             const kondisi = document.getElementById('unitKondisiSelect').value;
-            const jumlah = parseInt(document.getElementById('unitJumlahInput').value);
+            const jumlah = parseInt(document.getElementById('unitJumlahInput').value) || 1;
 
-            if (!itemId || !locationId || jumlah < 1) {
-                return showToast('Isi semua field dengan benar', 'error');
-            }
-
-            const item = inventoryData.find(i => i.itemId === itemId);
-            if (!item) return showToast('Barang tidak ditemukan', 'error');
+            const barang = inventoryData.find(i => i.itemId === itemId);
+            if (!barang) return showToast('Pilih barang terlebih dahulu', 'error');
 
             const btn = document.getElementById('btnSubmitUnit');
             const old = btn.innerHTML;
@@ -2342,222 +2338,181 @@
 
                 let nextNum = 1;
                 if (lastUnits && lastUnits.length > 0) {
-                    const match = lastUnits[0].kode_unit.match(/-(\d+)$/);
-                    if (match) nextNum = parseInt(match[1]) + 1;
+                    const match = String(lastUnits[0].kode_unit || '').match(/-(\d+)$/);
+                    if (match) nextNum = parseInt(match[1], 10) + 1;
                 }
 
-                const inserts = [];
+                const tglMasukStr = new Date().toISOString().split('T')[0];
+                const rows = [];
+                const kodeList = [];
                 for (let i = 0; i < jumlah; i++) {
-                    inserts.push({
-                        kode_unit: `${item.kode}-${String(nextNum + i).padStart(3, '0')}`,
+                    const kodeBaru = `${barang.kode}-${String(nextNum + i).padStart(3, '0')}`;
+                    kodeList.push(kodeBaru);
+                    rows.push({
+                        kode_unit: kodeBaru,
                         item_id: itemId,
                         location_id: locationId,
                         kondisi: kondisi,
                         status: 'Aktif',
-                        tgl_masuk: new Date().toISOString().split('T')[0]
+                        tgl_masuk: tglMasukStr
                     });
                 }
 
-                const { error } = await supabaseClient.from('item_units').insert(inserts);
+                const { error } = await supabaseClient.from('item_units').insert(rows);
                 if (error) throw error;
 
-                showToast(`${jumlah} unit berhasil ditambahkan!`, 'success');
+                await supabaseClient.from('transactions').insert([{
+                    tgl: new Date().toISOString(),
+                    tipe: 'Masuk',
+                    item_id: itemId,
+                    qty: jumlah,
+                    ke_lokasi: locationId,
+                    catatan: `Penambahan unit baru: ${kodeList.join(', ')}`,
+                    user_id: currentUser ? currentUser.id : null
+                }]);
+
+                showToast(`${jumlah} unit baru berhasil ditambahkan!`, 'success');
                 tutupModal('modalTambahUnit');
-                await muatUnits();
                 await muatDataDariSupabase();
-                if (halamanAktif === 'detail-barang' && barangDetailAktif?.itemId === itemId) {
-                    await muatUnitBarangDetail(itemId);
-                    renderSummaryDetailBarang();
-                }
+                await muatUnits();
             } catch (err) {
-                showToast('Gagal: ' + err.message, 'error');
+                showToast('Gagal menambah unit: ' + err.message, 'error');
             } finally {
                 btn.innerHTML = old;
                 btn.disabled = false;
             }
         }
 
-        function bukaEditUnit(id) {
-            if (!canEdit()) return showToast('Anda tidak memiliki akses', 'error');
-            const unit = unitsData.find(u => u.id === id) || unitBarangDetailData.find(u => u.id === id);
-            if (!unit) return showToast('Unit tidak ditemukan', 'error');
+        function bukaEditUnit(unitId) {
+            if (!canEdit()) return showToast('Akses ditolak', 'error');
+            const u = unitsData.find(x => x.id === unitId);
+            if (!u) return;
 
             populateUnitDropdowns();
-            document.getElementById('editUnitId').value = unit.id;
-            document.getElementById('editUnitKode').textContent = unit.kode_unit;
-            document.getElementById('editUnitNama').textContent = unit.items?.nama || barangDetailAktif?.nama || '-';
-            document.getElementById('editUnitLokasi').value = unit.location_id || '';
-            document.getElementById('editUnitKondisi').value = unit.kondisi;
-            document.getElementById('editUnitStatus').value = unit.status;
-            document.getElementById('editUnitKeterangan').value = unit.keterangan || '';
+            document.getElementById('editUnitId').value = u.id;
+            document.getElementById('editUnitKode').textContent = u.kode_unit;
+            document.getElementById('editUnitNama').textContent = u.items?.nama || '-';
+            document.getElementById('editUnitLokasi').value = String(u.location_id || '');
+            document.getElementById('editUnitKondisi').value = u.kondisi || 'Baik';
+            document.getElementById('editUnitStatus').value = u.status || 'Aktif';
+            document.getElementById('editUnitKeterangan').value = u.keterangan || '';
             bukaModal('modalEditUnit');
         }
 
         async function handleEditUnit(e) {
             e.preventDefault();
             if (!canEdit()) return showToast('Akses ditolak', 'error');
-            const id = parseInt(document.getElementById('editUnitId').value);
-            const oldUnit = unitsData.find(u => u.id === id) || unitBarangDetailData.find(u => u.id === id);
-            if (!oldUnit) return showToast('Unit tidak ditemukan', 'error');
 
-            const newLocationId = parseInt(document.getElementById('editUnitLokasi').value);
-            const newKondisi = document.getElementById('editUnitKondisi').value;
-            const newStatus = document.getElementById('editUnitStatus').value;
-            const newKeterangan = document.getElementById('editUnitKeterangan').value;
+            const id = parseInt(document.getElementById('editUnitId').value);
+            const locationId = parseInt(document.getElementById('editUnitLokasi').value);
+            const kondisi = document.getElementById('editUnitKondisi').value;
+            const status = document.getElementById('editUnitStatus').value;
+            const keterangan = document.getElementById('editUnitKeterangan').value.trim();
 
             const btn = document.getElementById('btnSubmitEditUnit');
             const old = btn.innerHTML;
-            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Menyimpan...';
             btn.disabled = true;
 
             try {
                 const { error } = await supabaseClient
                     .from('item_units')
                     .update({
-                        location_id: newLocationId,
-                        kondisi: newKondisi,
-                        status: newStatus,
-                        keterangan: newKeterangan,
+                        location_id: locationId,
+                        kondisi: kondisi,
+                        status: status,
+                        keterangan: keterangan,
                         tgl_update: new Date().toISOString()
                     })
                     .eq('id', id);
 
                 if (error) throw error;
-
-                if (oldUnit.location_id !== newLocationId) {
-                    await supabaseClient.from('transactions').insert([{
-                        tgl: new Date().toISOString(),
-                        tipe: 'Pindah',
-                        item_id: oldUnit.item_id || barangDetailAktif?.itemId,
-                        unit_id: id,
-                        qty: 1,
-                        dari_lokasi: oldUnit.location_id,
-                        ke_lokasi: newLocationId,
-                        kondisi_lama: oldUnit.kondisi,
-                        kondisi_baru: newKondisi,
-                        catatan: 'Perpindahan via edit unit',
-                        user_id: currentUser ? currentUser.id : null
-                    }]);
-                }
-
-                showToast('Unit berhasil diupdate!', 'success');
+                showToast('Perubahan unit berhasil disimpan!', 'success');
                 tutupModal('modalEditUnit');
-                await muatUnits();
                 await muatDataDariSupabase();
+                await muatUnits();
                 if (halamanAktif === 'detail-barang' && barangDetailAktif) {
-                    await muatUnitBarangDetail(barangDetailAktif.itemId);
-                    await muatRiwayatBarangDetail(barangDetailAktif.itemId);
-                    renderSummaryDetailBarang();
+                    await bukaDetailBarang(barangDetailAktif.itemId);
                 }
             } catch (err) {
-                showToast('Gagal: ' + err.message, 'error');
+                showToast('Gagal update unit: ' + err.message, 'error');
             } finally {
                 btn.innerHTML = old;
                 btn.disabled = false;
             }
         }
 
-        let unitDetailModalAktif = null;
+        function hapusUnit(unitId, kodeUnit) {
+            if (!canEdit()) return showToast('Akses ditolak', 'error');
+            mintaVerifikasiKeamanan(`Anda akan menghapus unit <b>${kodeUnit}</b> secara permanen.`, async () => {
+                try {
+                    const { error } = await supabaseClient.from('item_units').delete().eq('id', unitId);
+                    if (error) throw error;
+                    showToast(`Unit ${kodeUnit} berhasil dihapus.`, 'success');
+                    await muatDataDariSupabase();
+                    await muatUnits();
+                    if (halamanAktif === 'detail-barang' && barangDetailAktif) {
+                        await bukaDetailBarang(barangDetailAktif.itemId);
+                    }
+                } catch (err) {
+                    showToast('Gagal menghapus unit: ' + err.message, 'error');
+                }
+            });
+        }
 
-        function bukaDetailUnit(id) {
-            const unit = unitsData.find(u => u.id === id) || unitBarangDetailData.find(u => u.id === id);
-            if (!unit) return showToast('Unit tidak ditemukan', 'error');
-            unitDetailModalAktif = unit;
+        let unitDetailAktif = null;
+        function bukaDetailUnit(unitId) {
+            const u = unitsData.find(x => x.id === unitId);
+            if (!u) return;
+            unitDetailAktif = u;
 
-            document.getElementById('detailUnitKode').textContent = unit.kode_unit;
-            document.getElementById('detailUnitNama').textContent = unit.items
-                ? `[${unit.items.kode_barang}] ${unit.items.nama}`
-                : `[${barangDetailAktif?.kode || '-'}] ${barangDetailAktif?.nama || '-'}`;
-            document.getElementById('detailUnitLokasi').textContent = unit.locations?.nama || '-';
-            document.getElementById('detailUnitKondisi').textContent = unit.kondisi;
-            document.getElementById('detailUnitStatus').textContent = unit.status;
-            document.getElementById('detailUnitTgl').textContent = unit.tgl_masuk ? new Date(unit.tgl_masuk).toLocaleDateString('id-ID') : '-';
-            document.getElementById('detailUnitKeterangan').textContent = unit.keterangan || '-';
+            document.getElementById('detailUnitKode').textContent = u.kode_unit;
+            document.getElementById('detailUnitNama').textContent = u.items?.nama || '-';
+            document.getElementById('detailUnitLokasi').textContent = u.locations?.nama || '-';
+            document.getElementById('detailUnitKondisi').textContent = u.kondisi || '-';
+            document.getElementById('detailUnitStatus').textContent = u.status || '-';
+            document.getElementById('detailUnitTgl').textContent = u.tgl_masuk || '-';
+            document.getElementById('detailUnitKeterangan').textContent = u.keterangan || 'Tidak ada keterangan';
+            document.getElementById('detailUnitQrLabel').textContent = u.kode_unit;
 
-            const qrCanvasEl = document.getElementById('detailUnitQrCanvas');
-            const qrLabelEl = document.getElementById('detailUnitQrLabel');
-            if (qrCanvasEl && typeof QRCode !== 'undefined') {
-                qrCanvasEl.innerHTML = '';
-                new QRCode(qrCanvasEl, {
-                    text: unit.kode_unit,
-                    width: 128,
-                    height: 128,
-                    colorDark: '#0f172a',
-                    colorLight: '#ffffff',
-                    correctLevel: QRCode.CorrectLevel.M
-                });
-            }
-            if (qrLabelEl) qrLabelEl.textContent = unit.kode_unit;
+            const qrBox = document.getElementById('detailUnitQrCanvas');
+            qrBox.innerHTML = '';
+            new QRCode(qrBox, {
+                text: u.kode_unit,
+                width: 120,
+                height: 120,
+                correctLevel: QRCode.CorrectLevel.M
+            });
 
             bukaModal('modalDetailUnit');
         }
 
-        function bukaHapusUnit(id) {
-            if (!canEdit()) return showToast('Anda tidak memiliki akses', 'error');
-            const unit = unitsData.find(u => u.id === id) || unitBarangDetailData.find(u => u.id === id);
-            if (!unit) return;
-
-            mintaVerifikasiKeamanan(
-                `Anda akan menandai unit <b>${unit.kode_unit}</b> sebagai <b>Dibuang</b> (soft delete).`,
-                async () => {
-                    try {
-                        const { error } = await supabaseClient
-                            .from('item_units')
-                            .update({ status: 'Dibuang', tgl_update: new Date().toISOString() })
-                            .eq('id', id);
-
-                        if (error) throw error;
-                        showToast(`Unit ${unit.kode_unit} ditandai sebagai Dibuang`, 'success');
-                        await muatUnits();
-                        await muatDataDariSupabase();
-                        if (halamanAktif === 'detail-barang' && barangDetailAktif) {
-                            await muatUnitBarangDetail(barangDetailAktif.itemId);
-                            renderSummaryDetailBarang();
-                        }
-                    } catch (err) {
-                        showToast('Gagal: ' + err.message, 'error');
-                    }
-                }
-            );
+        function cetakSatuQrDariDetailUnit() {
+            if (!unitDetailAktif) return;
+            cetakDaftarLabelQr([unitDetailAktif]);
         }
 
         // ==========================================
-        // 10. DETAIL BARANG
+        // 10. DETAIL BARANG (UNIT & RIWAYAT)
         // ==========================================
         let barangDetailAktif = null;
-        let tabDetailAktif = 'unit';
-        let unitBarangDetailData = [];
-        let riwayatBarangDetailData = [];
-
-        function gantiTabDetail(tab) {
-            tabDetailAktif = tab;
-            const btnUnit = document.getElementById('btnTabDetailUnit');
-            const btnRiwayat = document.getElementById('btnTabDetailRiwayat');
-            if (tab === 'unit') {
-                btnUnit.className = 'py-3 text-sm font-bold text-blue-600 border-b-2 border-blue-600 transition';
-                btnRiwayat.className = 'py-3 text-sm font-semibold text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 border-b-2 border-transparent transition';
-                document.getElementById('tabDetailUnit').classList.add('active');
-                document.getElementById('tabDetailRiwayat').classList.remove('active');
-            } else {
-                btnUnit.className = 'py-3 text-sm font-semibold text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 border-b-2 border-transparent transition';
-                btnRiwayat.className = 'py-3 text-sm font-bold text-blue-600 border-b-2 border-blue-600 transition';
-                document.getElementById('tabDetailUnit').classList.remove('active');
-                document.getElementById('tabDetailRiwayat').classList.add('active');
-            }
-        }
 
         async function bukaDetailBarang(itemId) {
-            const barang = inventoryData.find(i => i.itemId === itemId) || archivedInventoryData.find(i => i.itemId === itemId);
-            if (!barang) return showToast('Barang tidak ditemukan', 'error');
-
+            const barang = [...inventoryData, ...archivedInventoryData].find(i => i.itemId === itemId);
+            if (!barang) return showToast('Data barang tidak ditemukan', 'error');
             barangDetailAktif = barang;
-            const bolehEdit = canEdit();
-            const isArsip = barang.status === 'Arsip';
 
-            document.getElementById('breadcrumbNama').textContent = isArsip ? `${barang.nama} (Diarsipkan)` : barang.nama;
-            document.getElementById('detailBarangNama').innerHTML = isArsip
-                ? `${barang.nama} <span class="ml-2 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 align-middle">Diarsipkan</span>`
-                : barang.nama;
+            if (unitsData.length === 0) await muatUnits();
+
+            document.querySelectorAll('.page').forEach(el => el.classList.remove('active'));
+            document.getElementById('page-detail-barang').classList.add('active');
+            halamanAktif = 'detail-barang';
+
+            document.getElementById('pageTitle').textContent = barang.nama;
+            document.getElementById('pageSubtitle').textContent = `${barang.kode} • ${barang.kategori || 'Tanpa Kategori'}`;
+            document.getElementById('breadcrumbNama').textContent = barang.nama;
+
+            document.getElementById('detailBarangNama').textContent = barang.nama;
             document.getElementById('detailBarangKode').textContent = barang.kode;
             document.getElementById('detailBarangKategori').textContent = barang.kategori || '-';
             document.getElementById('detailBarangTipe').textContent = barang.tipe;
@@ -2570,242 +2525,145 @@
                 ketEl.classList.add('hidden');
             }
 
-            // Tombol aksi header detail menyesuaikan tipe barang, role, dan status arsip
-            const btnTambahUnit = document.getElementById('btnDetailTambahUnit');
-            const btnCatatTrx = document.getElementById('btnDetailCatatTransaksi');
-            const btnEdit = document.getElementById('btnDetailEditBarang');
-            const btnHapus = document.getElementById('btnDetailHapusBarang');
-            const btnPulihkan = document.getElementById('btnDetailPulihkanBarang');
-
-            btnTambahUnit.classList.toggle('hidden', !(bolehEdit && !isArsip && barang.tipe === 'aset'));
-            btnCatatTrx.classList.toggle('hidden', !(bolehEdit && !isArsip));
-            btnEdit.classList.toggle('hidden', !(bolehEdit && !isArsip));
-            btnHapus.classList.toggle('hidden', !(bolehEdit && !isArsip));
-            if (btnPulihkan) btnPulihkan.classList.toggle('hidden', !(bolehEdit && isArsip));
-
-            // Jika tipe stok, langsung arahkan default tab ke Riwayat Transaksi
-            gantiTabDetail(barang.tipe === 'stok' ? 'riwayat' : 'unit');
-
-            gantiHalaman('detail-barang');
+            terapkanHakAkses();
+            renderUnitBarangDetail();
+            muatRiwayatBarangDetail(itemId);
 
             if (barang.tipe === 'aset') {
-                await muatUnitBarangDetail(itemId);
+                gantiTabDetail('unit');
             } else {
-                unitBarangDetailData = [];
-                renderUnitBarangDetail();
+                gantiTabDetail('riwayat');
             }
-            await muatRiwayatBarangDetail(itemId);
-
-            renderSummaryDetailBarang();
-
-            document.getElementById('pageTitle').textContent = barang.nama;
-            document.getElementById('pageSubtitle').textContent = `Detail barang ${barang.kode}`;
         }
 
-        async function muatUnitBarangDetail(itemId) {
-            try {
-                const { data, error } = await supabaseClient
-                    .from('item_units')
-                    .select(`
-                        id, kode_unit, kondisi, status, tgl_masuk, keterangan, location_id,
-                        locations!item_units_location_id_fkey ( id, nama )
-                    `)
-                    .eq('item_id', itemId)
-                    .order('kode_unit', { ascending: true });
+        function gantiTabDetail(tab) {
+            const isUnit = tab === 'unit';
+            document.getElementById('tabDetailUnit').classList.toggle('active', isUnit);
+            document.getElementById('tabDetailRiwayat').classList.toggle('active', !isUnit);
 
-                if (error) throw error;
-                unitBarangDetailData = data || [];
-                renderUnitBarangDetail();
-            } catch (err) {
-                console.error('Error load units:', err);
-                showToast('Gagal memuat unit: ' + err.message, 'error');
-            }
+            document.getElementById('btnTabDetailUnit').className = isUnit
+                ? 'py-3 text-sm font-bold text-blue-600 border-b-2 border-blue-600 transition'
+                : 'py-3 text-sm font-semibold text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 border-b-2 border-transparent transition';
+            document.getElementById('btnTabDetailRiwayat').className = !isUnit
+                ? 'py-3 text-sm font-bold text-blue-600 border-b-2 border-blue-600 transition'
+                : 'py-3 text-sm font-semibold text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 border-b-2 border-transparent transition';
         }
 
         function renderUnitBarangDetail() {
+            if (!barangDetailAktif) return;
+            const summaryEl = document.getElementById('detailBarangSummary');
             const tbody = document.getElementById('detailUnitTableBody');
-            const empty = document.getElementById('detailUnitEmptyState');
+            const emptyEl = document.getElementById('detailUnitEmptyState');
             const bolehEdit = canEdit();
 
-            if (unitBarangDetailData.length === 0) {
-                tbody.innerHTML = '';
-                empty.classList.remove('hidden');
-                return;
-            }
-            empty.classList.add('hidden');
+            if (barangDetailAktif.tipe === 'aset') {
+                const unitBarang = unitsData.filter(u => u.item_id === barangDetailAktif.itemId);
+                const aktif = unitBarang.filter(u => u.status === 'Aktif').length;
+                const baik = unitBarang.filter(u => u.kondisi === 'Baik' && u.status === 'Aktif').length;
+                const rusak = unitBarang.filter(u => u.kondisi.startsWith('Rusak') && u.status === 'Aktif').length;
 
-            tbody.innerHTML = unitBarangDetailData.map(u => {
-                const kondisiBadge = u.kondisi === 'Baik'
-                    ? '<span class="px-2 py-0.5 rounded text-xs font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400">Baik</span>'
-                    : u.kondisi === 'Rusak Ringan'
-                        ? '<span class="px-2 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400">Rusak Ringan</span>'
-                        : '<span class="px-2 py-0.5 rounded text-xs font-semibold bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400">Rusak Berat</span>';
+                summaryEl.innerHTML = `
+                    <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                        <p class="text-[10px] font-bold text-slate-500 uppercase">Total Terdaftar</p>
+                        <p class="text-2xl font-extrabold text-slate-800 dark:text-white mt-0.5">${unitBarang.length}</p>
+                    </div>
+                    <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                        <p class="text-[10px] font-bold text-blue-600 uppercase">Unit Aktif</p>
+                        <p class="text-2xl font-extrabold text-blue-600 mt-0.5">${aktif}</p>
+                    </div>
+                    <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                        <p class="text-[10px] font-bold text-emerald-600 uppercase">Kondisi Baik</p>
+                        <p class="text-2xl font-extrabold text-emerald-600 mt-0.5">${baik}</p>
+                    </div>
+                    <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                        <p class="text-[10px] font-bold text-rose-600 uppercase">Rusak (Aktif)</p>
+                        <p class="text-2xl font-extrabold text-rose-600 mt-0.5">${rusak}</p>
+                    </div>
+                `;
 
-                const statusBadge = u.status === 'Aktif'
-                    ? '<span class="text-xs font-semibold text-emerald-600 dark:text-emerald-400">Aktif</span>'
-                    : u.status === 'Diperbaiki'
-                        ? '<span class="text-xs font-semibold text-amber-600 dark:text-amber-400">Diperbaiki</span>'
-                        : u.status === 'Dibuang'
-                            ? '<span class="text-xs font-semibold text-slate-400">Dibuang</span>'
-                            : '<span class="text-xs font-semibold text-rose-600 dark:text-rose-400">Hilang</span>';
-
-                return `
-                    <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
+                emptyEl.classList.toggle('hidden', unitBarang.length > 0);
+                tbody.innerHTML = unitBarang.map(u => `
+                    <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                         <td class="py-3.5 px-5 font-mono text-xs font-bold">${u.kode_unit}</td>
-                        <td class="py-3.5 px-5 text-[13px] text-slate-600 dark:text-slate-400"><i class="fa-solid fa-location-dot text-rose-500 mr-1"></i>${u.locations?.nama || '-'}</td>
-                        <td class="py-3.5 px-5 text-center">${kondisiBadge}</td>
-                        <td class="py-3.5 px-5 text-center">${statusBadge}</td>
+                        <td class="py-3.5 px-5 text-xs"><i class="fa-solid fa-location-dot text-rose-500 mr-1"></i>${u.locations?.nama || '-'}</td>
+                        <td class="py-3.5 px-5 text-center text-xs font-semibold">${u.kondisi}</td>
+                        <td class="py-3.5 px-5 text-center text-xs font-semibold">${u.status}</td>
                         <td class="py-3.5 px-5 text-center">
                             <div class="flex items-center justify-center gap-1">
-                                <button onclick="bukaDetailUnit(${u.id})" class="p-1.5 rounded-lg bg-slate-100 hover:bg-blue-100 text-slate-500 hover:text-blue-600 dark:bg-slate-800 dark:hover:bg-blue-950 transition" title="Detail"><i class="fa-solid fa-eye text-xs"></i></button>
-                                ${bolehEdit ? `
-                                    <button onclick="bukaEditUnit(${u.id})" class="p-1.5 rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-500 hover:text-amber-600 dark:bg-slate-800 dark:hover:bg-amber-950 transition" title="Edit"><i class="fa-solid fa-pen text-xs"></i></button>
-                                    <button onclick="bukaHapusUnit(${u.id})" class="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-500 hover:text-rose-600 dark:bg-slate-800 dark:hover:bg-rose-950 transition" title="Buang Unit"><i class="fa-solid fa-trash text-xs"></i></button>
-                                ` : ''}
+                                <button onclick="bukaDetailUnit(${u.id})" class="p-1.5 rounded-lg bg-slate-100 hover:bg-blue-100 text-slate-500 hover:text-blue-600 dark:bg-slate-800 transition" title="Detail"><i class="fa-solid fa-eye text-xs"></i></button>
+                                ${bolehEdit ? `<button onclick="bukaEditUnit(${u.id})" class="p-1.5 rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-500 hover:text-amber-600 dark:bg-slate-800 transition" title="Edit"><i class="fa-solid fa-pen text-xs"></i></button>` : ''}
                             </div>
                         </td>
                     </tr>
+                `).join('');
+            } else {
+                const isLow = barangDetailAktif.stok <= barangDetailAktif.minStock;
+                summaryEl.innerHTML = `
+                    <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                        <p class="text-[10px] font-bold text-slate-500 uppercase">Sisa Stok</p>
+                        <p class="text-2xl font-extrabold ${isLow ? 'text-rose-600' : 'text-emerald-600'} mt-0.5">${formatNumber(barangDetailAktif.stok)} <span class="text-xs font-normal">${barangDetailAktif.satuan}</span></p>
+                    </div>
+                    <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                        <p class="text-[10px] font-bold text-slate-500 uppercase">Batas Minimum</p>
+                        <p class="text-2xl font-extrabold text-slate-800 dark:text-white mt-0.5">${formatNumber(barangDetailAktif.minStock)} <span class="text-xs font-normal">${barangDetailAktif.satuan}</span></p>
+                    </div>
+                    <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                        <p class="text-[10px] font-bold text-slate-500 uppercase">Status Stok</p>
+                        <p class="text-lg font-extrabold ${isLow ? 'text-rose-600' : 'text-emerald-600'} mt-1">${isLow ? 'MENIPIS' : 'AMAN'}</p>
+                    </div>
+                    <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                        <p class="text-[10px] font-bold text-slate-500 uppercase">Satuan</p>
+                        <p class="text-lg font-extrabold text-slate-800 dark:text-white mt-1">${barangDetailAktif.satuan}</p>
+                    </div>
                 `;
-            }).join('');
-        }
-
-        async function muatRiwayatBarangDetail(itemId) {
-            try {
-                const kodeBarang = String(barangDetailAktif?.kode || barangDetailAktif?.code || barangDetailAktif?.kode_barang || '').trim();
-                const namaBarang = String(barangDetailAktif?.nama || barangDetailAktif?.name || barangDetailAktif?.nama_barang || '').trim();
-
-                // Ambil 100 transaksi terbaru dari view/tabel tanpa filter ketat agar tidak error beda nama kolom
-                let { data, error } = await supabaseClient
-                    .from('v_transaksi_lengkap')
-                    .select('*')
-                    .order('created_at', { ascending: false })
-                    .limit(100);
-
-                if (error || !data) {
-                    const fallback = await supabaseClient
-                        .from('transactions')
-                        .select('*')
-                        .order('created_at', { ascending: false })
-                        .limit(100);
-                    data = fallback.data || [];
-                }
-
-                riwayatBarangDetailData = (data || []).filter(t => {
-                    const matchId = itemId != null && t.item_id != null && String(t.item_id) === String(itemId);
-                    const tKode = String(t.kode_barang || t.item_code || t.kode || '').trim();
-                    const matchKode = kodeBarang !== '' && tKode === kodeBarang;
-                    const tNama = String(t.nama_barang || t.item_name || t.nama || '').trim();
-                    const matchNama = namaBarang !== '' && tNama === namaBarang;
-                    return matchId || matchKode || matchNama;
-                });
-            } catch (err) {
-                console.error('Error load riwayat:', err);
-                riwayatBarangDetailData = [];
-            }
-
-            if (typeof renderSummaryDetailBarang === 'function') renderSummaryDetailBarang();
-            if (typeof renderRiwayatBarangDetail === 'function') renderRiwayatBarangDetail();
-        }
-
-        function renderRiwayatBarangDetail() {
-            const tbody = document.getElementById('detailRiwayatTableBody');
-            const empty = document.getElementById('detailRiwayatEmptyState');
-
-            if (riwayatBarangDetailData.length === 0) {
                 tbody.innerHTML = '';
-                empty.classList.remove('hidden');
-                return;
+                emptyEl.classList.remove('hidden');
             }
-            empty.classList.add('hidden');
+        }
 
-            tbody.innerHTML = riwayatBarangDetailData.map(r => {
+        function muatRiwayatBarangDetail(itemId) {
+            const tbody = document.getElementById('detailRiwayatTableBody');
+            const emptyEl = document.getElementById('detailRiwayatEmptyState');
+            if (!tbody) return;
+
+            const barang = [...inventoryData, ...archivedInventoryData].find(i => i.itemId === itemId);
+            const list = (riwayatData || []).filter(r =>
+                r.item_id === itemId || (barang && r.kode_barang === barang.kode)
+            );
+
+            if (emptyEl) emptyEl.classList.toggle('hidden', list.length > 0);
+
+            tbody.innerHTML = list.map(r => {
                 const isMasuk = r.tipe === 'Masuk';
                 const isKeluar = r.tipe === 'Keluar';
-                const lokasi = isMasuk ? (r.ke_lokasi || '-') : isKeluar ? (r.dari_lokasi || '-') : `${r.dari_lokasi || '?'} → ${r.ke_lokasi || '?'}`;
+                const lokasiText = isMasuk
+                    ? (r.ke_lokasi || '-')
+                    : isKeluar
+                        ? (r.dari_lokasi || '-')
+                        : `${r.dari_lokasi || '?'} → ${r.ke_lokasi || '?'}`;
                 const d = new Date(r.tgl);
                 const tglStr = d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) +
-                    ' <span class="text-[10px] text-slate-400">' + d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + '</span>';
+                    ' ' + d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+
+                const badgeHtml = isMasuk
+                    ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 font-semibold text-xs">Masuk</span>'
+                    : isKeluar
+                        ? '<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400 font-semibold text-xs">Keluar</span>'
+                        : '<span class="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400 font-semibold text-xs">Pindah</span>';
 
                 return `
-                    <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
+                    <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                         <td class="py-3.5 px-5 text-xs text-slate-600 dark:text-slate-300">${tglStr}</td>
-                        <td class="py-3.5 px-5 text-xs text-slate-600 dark:text-slate-300">
-                            ${r.kode_unit ? `<span class="font-mono font-bold">${r.kode_unit}</span>` : ''}
-                            ${r.catatan ? `<p class="text-[11px] italic text-blue-500">${r.catatan}</p>` : (!r.kode_unit ? '-' : '')}
+                        <td class="py-3.5 px-5 text-xs">
+                            ${r.kode_unit ? `<span class="font-mono font-bold text-blue-600 mr-1">[${r.kode_unit}]</span>` : ''}
+                            <span>${r.catatan || '-'}</span>
                         </td>
-                        <td class="py-3.5 px-5 text-xs"><i class="fa-solid fa-location-dot text-rose-500 mr-1"></i>${lokasi}</td>
-                        <td class="py-3.5 px-5 text-center text-xs">
-                            ${isMasuk
-                                ? '<span class="text-emerald-600 font-semibold"><i class="fa-solid fa-arrow-down mr-1"></i>Masuk</span>'
-                                : isKeluar
-                                    ? '<span class="text-rose-600 font-semibold"><i class="fa-solid fa-arrow-up mr-1"></i>Keluar</span>'
-                                    : '<span class="text-blue-600 font-semibold"><i class="fa-solid fa-shuffle mr-1"></i>Pindah</span>'}
-                        </td>
+                        <td class="py-3.5 px-5 text-xs">${lokasiText}</td>
+                        <td class="py-3.5 px-5 text-center">${badgeHtml}</td>
                         <td class="py-3.5 px-5 text-right font-bold">${formatNumber(r.qty)}</td>
                     </tr>
                 `;
             }).join('');
-        }
-
-        function renderSummaryDetailBarang() {
-            const b = barangDetailAktif;
-            if (!b) return;
-
-            if (b.tipe === 'stok') {
-                const isLow = b.stok <= b.minStock;
-                document.getElementById('detailBarangSummary').innerHTML = `
-                    <div class="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
-                        <p class="text-[10px] font-bold text-slate-500 uppercase">Stok Saat Ini</p>
-                        <p class="text-2xl font-bold ${isLow ? 'text-rose-600' : 'text-blue-600'} mt-0.5">${formatNumber(b.stok)} <span class="text-xs font-normal">${b.satuan}</span></p>
-                    </div>
-                    <div class="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
-                        <p class="text-[10px] font-bold text-slate-500 uppercase">Batas Minimum</p>
-                        <p class="text-2xl font-bold text-slate-800 dark:text-white mt-0.5">${formatNumber(b.minStock)} <span class="text-xs font-normal">${b.satuan}</span></p>
-                    </div>
-                    <div class="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
-                        <p class="text-[10px] font-bold text-slate-500 uppercase">Status Stok</p>
-                        <p class="text-lg font-bold ${isLow ? 'text-rose-600' : 'text-emerald-600'} mt-1">${isLow ? 'Menipis / Perlu Restock' : 'Aman'}</p>
-                    </div>
-                    <div class="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
-                        <p class="text-[10px] font-bold text-slate-500 uppercase">Total Transaksi</p>
-                        <p class="text-2xl font-bold text-indigo-600 mt-0.5">${riwayatBarangDetailData.length}</p>
-                    </div>
-                `;
-                return;
-            }
-
-            const total = unitBarangDetailData.length;
-            const aktif = unitBarangDetailData.filter(u => u.status === 'Aktif').length;
-            const baik = unitBarangDetailData.filter(u => u.kondisi === 'Baik' && u.status === 'Aktif').length;
-            const rusak = unitBarangDetailData.filter(u => u.kondisi.startsWith('Rusak') && u.status === 'Aktif').length;
-
-            document.getElementById('detailBarangSummary').innerHTML = `
-                <div class="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
-                    <p class="text-[10px] font-bold text-slate-500 uppercase">Total Unit</p>
-                    <p class="text-2xl font-bold text-slate-800 dark:text-white mt-0.5">${total}</p>
-                </div>
-                <div class="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
-                    <p class="text-[10px] font-bold text-slate-500 uppercase">Aktif</p>
-                    <p class="text-2xl font-bold text-blue-600 mt-0.5">${aktif}</p>
-                </div>
-                <div class="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
-                    <p class="text-[10px] font-bold text-slate-500 uppercase">Baik</p>
-                    <p class="text-2xl font-bold text-emerald-600 mt-0.5">${baik}</p>
-                </div>
-                <div class="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
-                    <p class="text-[10px] font-bold text-slate-500 uppercase">Rusak</p>
-                    <p class="text-2xl font-bold text-amber-600 mt-0.5">${rusak}</p>
-                </div>
-            `;
-        }
-
-        function bukaTambahUnitDariDetail() {
-            if (!barangDetailAktif) return;
-            bukaModalTambahUnit();
-            setTimeout(() => {
-                document.getElementById('unitBarangSelect').value = barangDetailAktif.itemId;
-                updateUnitPreview();
-            }, 100);
         }
 
         function bukaTransaksiDariDetail() {
@@ -2814,8 +2672,7 @@
         }
 
         function bukaEditBarang() {
-            if (!canEdit()) return showToast('Anda tidak memiliki akses', 'error');
-            if (!barangDetailAktif) return;
+            if (!canEdit() || !barangDetailAktif) return;
             document.getElementById('editBarangId').value = barangDetailAktif.itemId;
             document.getElementById('editBarangKode').value = barangDetailAktif.kode;
             document.getElementById('editBarangNama').value = barangDetailAktif.nama;
@@ -2826,9 +2683,8 @@
 
             const selKat = document.getElementById('editBarangKategori');
             selKat.innerHTML = daftarKategori.map(k => `<option value="${k.id}">${k.nama}</option>`).join('');
-
-            const currentKat = daftarKategori.find(k => k.nama === barangDetailAktif.kategori);
-            if (currentKat) selKat.value = currentKat.id;
+            const matchKat = daftarKategori.find(k => k.nama === barangDetailAktif.kategori);
+            if (matchKat) selKat.value = String(matchKat.id);
 
             bukaModal('modalEditBarang');
         }
@@ -2836,34 +2692,38 @@
         async function handleEditBarang(e) {
             e.preventDefault();
             if (!canEdit()) return showToast('Akses ditolak', 'error');
-            const id = document.getElementById('editBarangId').value;
+
+            const id = parseInt(document.getElementById('editBarangId').value);
+            const nama = document.getElementById('editBarangNama').value.trim();
+            const categoryId = parseInt(document.getElementById('editBarangKategori').value);
+            const satuan = document.getElementById('editBarangSatuan').value.trim();
+            const batasMin = parseFloat(document.getElementById('editBarangBatasMin').value) || 0;
+            const keterangan = document.getElementById('editBarangKeterangan').value.trim();
+
             const btn = document.getElementById('btnSubmitEditBarang');
             const old = btn.innerHTML;
-            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Menyimpan...';
             btn.disabled = true;
 
             try {
-                const updateData = {
-                    nama: document.getElementById('editBarangNama').value,
-                    category_id: parseInt(document.getElementById('editBarangKategori').value),
-                    satuan: document.getElementById('editBarangSatuan').value,
-                    batas_min: parseFloat(document.getElementById('editBarangBatasMin').value) || 0,
-                    keterangan: document.getElementById('editBarangKeterangan').value,
-                    updated_at: new Date().toISOString()
-                };
+                const { error } = await supabaseClient
+                    .from('items')
+                    .update({
+                        nama,
+                        category_id: categoryId,
+                        satuan,
+                        batas_min: batasMin,
+                        keterangan
+                    })
+                    .eq('id', id);
 
-                const { error } = await supabaseClient.from('items').update(updateData).eq('id', id);
                 if (error) throw error;
-
-                showToast('Barang berhasil diupdate!', 'success');
+                showToast('Master barang berhasil diperbarui!', 'success');
                 tutupModal('modalEditBarang');
-
                 await muatDataDariSupabase();
-
-                const updated = inventoryData.find(i => i.itemId === parseInt(id));
-                if (updated) await bukaDetailBarang(updated.itemId);
+                await bukaDetailBarang(id);
             } catch (err) {
-                showToast('Gagal: ' + err.message, 'error');
+                showToast('Gagal update barang: ' + err.message, 'error');
             } finally {
                 btn.innerHTML = old;
                 btn.disabled = false;
@@ -2871,62 +2731,54 @@
         }
 
         function bukaHapusBarang() {
-            if (!canEdit()) return showToast('Anda tidak memiliki akses', 'error');
-            if (!barangDetailAktif) return;
-            const b = barangDetailAktif;
-
-            const infoUnit = (b.tipe === 'aset' && unitBarangDetailData.length > 0)
-                ? `Barang <b>"${b.nama}"</b> masih memiliki ${unitBarangDetailData.length} unit aktif. Barang akan diarsipkan (soft delete).`
-                : `Barang <b>"${b.nama}"</b> akan diarsipkan (soft delete) dan disembunyikan dari daftar aktif.`;
-
-            mintaVerifikasiKeamanan(infoUnit, async () => {
+            if (!canEdit() || !barangDetailAktif) return;
+            const target = barangDetailAktif;
+            mintaVerifikasiKeamanan(`Anda akan mengarsipkan barang <b>${target.nama} (${target.kode})</b>. Data historis transaksi tetap tersimpan untuk audit.`, async () => {
                 try {
                     const { error } = await supabaseClient
                         .from('items')
-                        .update({ status: 'Arsip', updated_at: new Date().toISOString() })
-                        .eq('id', b.itemId);
-
+                        .update({ status: 'Arsip' })
+                        .eq('id', target.itemId);
                     if (error) throw error;
-
-                    showToast('Barang berhasil diarsipkan & dipindahkan ke kelompok Diarsipkan', 'success');
-                    gantiHalaman('master');
+                    showToast(`Barang "${target.nama}" dipindahkan ke Arsip.`, 'success');
                     await muatDataDariSupabase();
+                    gantiHalaman('master');
                 } catch (err) {
-                    showToast('Gagal: ' + err.message, 'error');
+                    showToast('Gagal mengarsipkan barang: ' + err.message, 'error');
                 }
             });
         }
 
-        function bukaPulihkanBarang() {
-            if (!canEdit()) return showToast('Anda tidak memiliki akses', 'error');
-            if (!barangDetailAktif) return;
-            const b = barangDetailAktif;
-
-            mintaVerifikasiKeamanan(
-                `Barang <b>"${b.nama}"</b> akan diaktifkan kembali dan ditampilkan di daftar Master Barang aktif.`,
-                async () => {
-                    try {
-                        const { error } = await supabaseClient
-                            .from('items')
-                            .update({ status: 'Aktif', updated_at: new Date().toISOString() })
-                            .eq('id', b.itemId);
-
-                        if (error) throw error;
-
-                        showToast(`Barang "${b.nama}" berhasil diaktifkan kembali`, 'success');
-                        setModeMaster('AKTIF');
-                        gantiHalaman('master');
-                        await muatDataDariSupabase();
-                    } catch (err) {
-                        showToast('Gagal: ' + err.message, 'error');
-                    }
-                }
-            );
+        async function bukaPulihkanBarang() {
+            if (!canEdit() || !barangDetailAktif) return;
+            try {
+                const { error } = await supabaseClient
+                    .from('items')
+                    .update({ status: 'Aktif' })
+                    .eq('id', barangDetailAktif.itemId);
+                if (error) throw error;
+                showToast(`Barang "${barangDetailAktif.nama}" kembali aktif!`, 'success');
+                await muatDataDariSupabase();
+                await bukaDetailBarang(barangDetailAktif.itemId);
+            } catch (err) {
+                showToast('Gagal memulihkan barang: ' + err.message, 'error');
+            }
         }
 
+        function bukaCetakQrDariDetailBarang() {
+            if (!barangDetailAktif) return;
+            if (barangDetailAktif.tipe !== 'aset') {
+                return showToast('Cetak label QR unit hanya berlaku untuk barang bertipe ASET.', 'info');
+            }
+            const unitBarang = unitsData.filter(u => u.item_id === barangDetailAktif.itemId && u.status === 'Aktif');
+            if (unitBarang.length === 0) {
+                return showToast('Belum ada unit aktif untuk barang ini.', 'info');
+            }
+            cetakDaftarLabelQr(unitBarang);
+        }
 
         // ==========================================
-        // 11. CETAK BARCODE & QR LABEL (PAKET 2)
+        // 11. CETAK BARCODE / QR LABEL
         // ==========================================
         let selectedBarcodeUnitIds = new Set();
 
@@ -2935,18 +2787,11 @@
             const selLokasi = document.getElementById('filterBarcodeLokasi');
             const barangAset = inventoryData.filter(i => i.tipe === 'aset');
 
-            if (selBarang) {
-                const curr = selBarang.value || 'ALL';
-                selBarang.innerHTML = '<option value="ALL">Semua Barang Aset</option>' +
-                    barangAset.map(i => `<option value="${i.itemId}">[${i.kode}] ${i.nama}</option>`).join('');
-                selBarang.value = curr;
-            }
-            if (selLokasi) {
-                const curr = selLokasi.value || 'ALL';
-                selLokasi.innerHTML = '<option value="ALL">Semua Lokasi</option>' +
-                    daftarLokasi.map(l => `<option value="${l.id}">${l.nama}</option>`).join('');
-                selLokasi.value = curr;
-            }
+            selBarang.innerHTML = '<option value="ALL">Semua Barang Aset</option>' +
+                barangAset.map(i => `<option value="${i.itemId}">${i.nama}</option>`).join('');
+            selLokasi.innerHTML = '<option value="ALL">Semua Lokasi</option>' +
+                daftarLokasi.map(l => `<option value="${l.id}">${l.nama}</option>`).join('');
+
             renderBarcodePage();
         }
 
@@ -2956,7 +2801,7 @@
             const fLokasi = document.getElementById('filterBarcodeLokasi')?.value || 'ALL';
 
             return unitsData.filter(u => {
-                if (u.status === 'Dibuang') return false;
+                if (u.status === 'Dibuang' || u.status === 'Hilang') return false;
                 const matchSearch = !search ||
                     u.kode_unit.toLowerCase().includes(search) ||
                     (u.items?.nama || '').toLowerCase().includes(search);
@@ -2966,7 +2811,62 @@
             });
         }
 
-        function updateBarcodeSelectionCounters() {
+        function renderBarcodePage() {
+            const grid = document.getElementById('barcodeGridContainer');
+            const emptyEl = document.getElementById('barcodeEmptyState');
+            if (!grid) return;
+
+            const list = getFilteredBarcodeUnits();
+            emptyEl.classList.toggle('hidden', list.length > 0);
+
+            grid.innerHTML = list.map(u => {
+                const checked = selectedBarcodeUnitIds.has(u.id);
+                return `
+                    <div onclick="toggleBarcodeSelect(${u.id})" class="cursor-pointer p-4 rounded-2xl border transition ${checked ? 'border-purple-500 bg-purple-50/60 dark:bg-purple-950/30 shadow-sm' : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-purple-300'}">
+                        <div class="flex items-start justify-between gap-2 mb-3">
+                            <div class="min-w-0">
+                                <p class="font-mono text-xs font-extrabold text-slate-900 dark:text-white">${u.kode_unit}</p>
+                                <p class="text-xs font-semibold text-slate-600 dark:text-slate-300 truncate">${u.items?.nama || '-'}</p>
+                                <p class="text-[11px] text-slate-400 mt-0.5"><i class="fa-solid fa-location-dot text-rose-500 mr-1"></i>${u.locations?.nama || '-'}</p>
+                            </div>
+                            <input type="checkbox" ${checked ? 'checked' : ''} onclick="event.stopPropagation(); toggleBarcodeSelect(${u.id})" class="w-4 h-4 accent-purple-600 rounded cursor-pointer mt-0.5">
+                        </div>
+                        <div class="p-2.5 bg-white rounded-xl border border-slate-100 flex justify-center">
+                            <div id="qr-preview-${u.id}"></div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            list.forEach(u => {
+                const box = document.getElementById(`qr-preview-${u.id}`);
+                if (box) {
+                    new QRCode(box, {
+                        text: u.kode_unit,
+                        width: 88,
+                        height: 88,
+                        correctLevel: QRCode.CorrectLevel.M
+                    });
+                }
+            });
+
+            updateBarcodeCounter();
+        }
+
+        function toggleBarcodeSelect(unitId) {
+            if (selectedBarcodeUnitIds.has(unitId)) selectedBarcodeUnitIds.delete(unitId);
+            else selectedBarcodeUnitIds.add(unitId);
+            renderBarcodePage();
+        }
+
+        function pilihSemuaBarcode(pilih) {
+            const list = getFilteredBarcodeUnits();
+            if (pilih) list.forEach(u => selectedBarcodeUnitIds.add(u.id));
+            else selectedBarcodeUnitIds.clear();
+            renderBarcodePage();
+        }
+
+        function updateBarcodeCounter() {
             const count = selectedBarcodeUnitIds.size;
             const el1 = document.getElementById('barcodeSelectedCount');
             const el2 = document.getElementById('barcodeBtnCount');
@@ -2974,205 +2874,96 @@
             if (el2) el2.textContent = count;
         }
 
-        function toggleSelectBarcodeUnit(unitId) {
-            if (selectedBarcodeUnitIds.has(unitId)) selectedBarcodeUnitIds.delete(unitId);
-            else selectedBarcodeUnitIds.add(unitId);
-            renderBarcodePage();
+        function cetakLabelQrTerpilih() {
+            const terpilih = unitsData.filter(u => selectedBarcodeUnitIds.has(u.id));
+            if (terpilih.length === 0) {
+                return showToast('Pilih minimal 1 unit aset untuk dicetak.', 'info');
+            }
+            cetakDaftarLabelQr(terpilih);
         }
 
-        function pilihSemuaBarcode(selectAll) {
-            const filtered = getFilteredBarcodeUnits();
-            if (selectAll) {
-                filtered.forEach(u => selectedBarcodeUnitIds.add(u.id));
-            } else {
-                selectedBarcodeUnitIds.clear();
-            }
-            renderBarcodePage();
-        }
-
-        function renderBarcodePage() {
-            const grid = document.getElementById('barcodeGridContainer');
-            const emptyEl = document.getElementById('barcodeEmptyState');
-            if (!grid) return;
-
-            const filtered = getFilteredBarcodeUnits();
-            updateBarcodeSelectionCounters();
-
-            if (emptyEl) emptyEl.classList.toggle('hidden', filtered.length > 0);
-
-            grid.innerHTML = filtered.map(u => {
-                const isSelected = selectedBarcodeUnitIds.has(u.id);
-                return `
-                    <div onclick="toggleSelectBarcodeUnit(${u.id})" class="cursor-pointer rounded-2xl border ${isSelected ? 'border-purple-500 ring-2 ring-purple-500/20 bg-purple-50/40 dark:bg-purple-950/20' : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'} p-4 shadow-sm transition flex flex-col items-center text-center relative">
-                        <div class="w-full flex items-center justify-between mb-2">
-                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 truncate max-w-[140px]">${u.locations?.nama || '-'}</span>
-                            <input type="checkbox" ${isSelected ? 'checked' : ''} onclick="event.stopPropagation(); toggleSelectBarcodeUnit(${u.id})" class="w-4 h-4 accent-purple-600 rounded cursor-pointer">
-                        </div>
-                        <div id="qr-preview-${u.id}" class="p-2 bg-white rounded-xl border border-slate-100 my-1"></div>
-                        <p class="font-mono text-sm font-extrabold text-slate-900 dark:text-white mt-2">${u.kode_unit}</p>
-                        <p class="text-xs text-slate-500 dark:text-slate-400 line-clamp-1 mt-0.5">${u.items?.nama || '-'}</p>
-                    </div>
-                `;
-            }).join('');
-
-            if (typeof QRCode !== 'undefined') {
-                filtered.forEach(u => {
-                    const box = document.getElementById(`qr-preview-${u.id}`);
-                    if (box) {
-                        box.innerHTML = '';
-                        new QRCode(box, {
-                            text: u.kode_unit,
-                            width: 96,
-                            height: 96,
-                            colorDark: '#0f172a',
-                            colorLight: '#ffffff',
-                            correctLevel: QRCode.CorrectLevel.M
-                        });
-                    }
-                });
-            }
-        }
-
-        function jalankanCetakLabelQr(unitList) {
-            if (!unitList || unitList.length === 0) {
-                return showToast('Pilih minimal 1 unit aset untuk dicetak!', 'error');
-            }
+        function cetakDaftarLabelQr(unitList) {
             const printArea = document.getElementById('printQrArea');
-            printArea.classList.remove('hidden');
             printArea.innerHTML = unitList.map((u, idx) => `
-                <div class="qr-label-card flex flex-col items-center text-center">
-                    <p style="font-size:9px;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;margin-bottom:4px;">MDI INVENTARIS ASET</p>
-                    <div id="print-qr-node-${idx}" style="padding:4px;background:#fff;"></div>
-                    <p style="font-family:monospace;font-size:13px;font-weight:900;margin-top:4px;">${u.kode_unit}</p>
-                    <p style="font-size:10px;font-weight:600;margin-top:2px;">${u.items?.nama || barangDetailAktif?.nama || '-'}</p>
-                    <p style="font-size:9px;color:#475569;margin-top:1px;">Lokasi: ${u.locations?.nama || '-'}</p>
+                <div class="qr-label-card flex items-center gap-3">
+                    <div id="print-qr-item-${idx}" class="shrink-0"></div>
+                    <div class="min-w-0">
+                        <p class="text-[9px] font-bold uppercase tracking-wider text-slate-500">MDI INVENTARIS</p>
+                        <p class="font-mono text-sm font-black text-black leading-tight mt-0.5">${u.kode_unit}</p>
+                        <p class="text-[11px] font-bold text-black truncate mt-0.5">${u.items?.nama || '-'}</p>
+                        <p class="text-[10px] text-slate-700 truncate mt-0.5">${u.locations?.nama || '-'}</p>
+                    </div>
                 </div>
             `).join('');
 
-            if (typeof QRCode !== 'undefined') {
-                unitList.forEach((u, idx) => {
-                    const node = document.getElementById(`print-qr-node-${idx}`);
-                    if (node) {
-                        new QRCode(node, {
-                            text: u.kode_unit,
-                            width: 110,
-                            height: 110,
-                            colorDark: '#000000',
-                            colorLight: '#ffffff',
-                            correctLevel: QRCode.CorrectLevel.M
-                        });
-                    }
-                });
-            }
+            unitList.forEach((u, idx) => {
+                const el = document.getElementById(`print-qr-item-${idx}`);
+                if (el) {
+                    new QRCode(el, {
+                        text: u.kode_unit,
+                        width: 76,
+                        height: 76,
+                        correctLevel: QRCode.CorrectLevel.M
+                    });
+                }
+            });
 
-            setTimeout(() => {
-                window.print();
-                setTimeout(() => {
-                    printArea.classList.add('hidden');
-                    printArea.innerHTML = '';
-                }, 500);
-            }, 300);
-        }
-
-        function cetakLabelQrTerpilih() {
-            const terpilih = unitsData.filter(u => selectedBarcodeUnitIds.has(u.id));
-            jalankanCetakLabelQr(terpilih);
-        }
-
-        function cetakSatuQrDariDetailUnit() {
-            if (!unitDetailModalAktif) return;
-            jalankanCetakLabelQr([unitDetailModalAktif]);
-        }
-
-        async function bukaCetakQrDariDetailBarang() {
-            if (!barangDetailAktif) return;
-            if (barangDetailAktif.tipe !== 'aset') {
-                return showToast('Label QR unit hanya tersedia untuk barang bertipe ASET', 'info');
-            }
-            if (unitsData.length === 0) await muatUnits();
-            selectedBarcodeUnitIds.clear();
-            unitsData.filter(u => u.item_id === barangDetailAktif.itemId && u.status !== 'Dibuang')
-                .forEach(u => selectedBarcodeUnitIds.add(u.id));
-
-            await gantiHalaman('barcode');
-            const selBarang = document.getElementById('filterBarcodeBarang');
-            if (selBarang) {
-                selBarang.value = String(barangDetailAktif.itemId);
-                renderBarcodePage();
-            }
+            setTimeout(() => window.print(), 250);
         }
 
         // ==========================================
-        // 12. STOCK OPNAME & SCANNER QR (PAKET 2)
+        // 12. STOCK OPNAME (KAMERA QR & REKONSILIASI)
         // ==========================================
-        let html5QrScannerInstance = null;
-        let isScannerRunning = false;
-        let opnameScannedMap = new Map(); // key: kode_unit uppercase -> { kode, unitObj, waktu }
-        let lastScanCooldown = { kode: '', ts: 0 };
+        let html5QrScanner = null;
+        let scannedUnitCodes = new Set();
 
         function initOpnamePage() {
             const selLok = document.getElementById('opnameLokasiSelect');
-            if (selLok) {
-                const curr = selLok.value;
-                selLok.innerHTML = daftarLokasi.map(l => `<option value="${l.id}">${l.nama}</option>`).join('');
-                if (curr) selLok.value = curr;
-            }
+            selLok.innerHTML = daftarLokasi.map(l => `<option value="${l.id}">${l.nama}</option>`).join('');
 
             const selStok = document.getElementById('opnameStokItemSelect');
             const barangStok = inventoryData.filter(i => i.tipe === 'stok');
-            if (selStok) {
-                selStok.innerHTML = '<option value="" disabled selected>-- Pilih barang stok untuk opname --</option>' +
-                    barangStok.map(i => `<option value="${i.itemId}">[${i.kode}] ${i.nama} (Sistem: ${formatNumber(i.stok)} ${i.satuan})</option>`).join('');
-            }
-            document.getElementById('opnameStokDetailBox')?.classList.add('hidden');
+            selStok.innerHTML = '<option value="" disabled selected>-- Pilih barang tipe stok --</option>' +
+                barangStok.map(i => `<option value="${i.itemId}">[${i.kode}] ${i.nama} (Sistem: ${formatNumber(i.stok)} ${i.satuan})</option>`).join('');
 
             renderOpnamePage();
         }
 
         async function mulaiKameraOpname() {
-            if (typeof Html5Qrcode === 'undefined') {
-                return showToast('Library kamera QR gagal dimuat. Gunakan input manual.', 'error');
-            }
-            if (isScannerRunning) return;
-
-            const btnStart = document.getElementById('btnStartScanner');
-            const btnStop = document.getElementById('btnStopScanner');
-            const placeholder = document.getElementById('qrReaderPlaceholder');
-
             try {
-                placeholder.classList.add('hidden');
-                html5QrScannerInstance = new Html5Qrcode('qrReaderBox');
-                await html5QrScannerInstance.start(
+                document.getElementById('qrReaderPlaceholder').classList.add('hidden');
+                document.getElementById('btnStartScanner').classList.add('hidden');
+                document.getElementById('btnStopScanner').classList.remove('hidden');
+
+                html5QrScanner = new Html5Qrcode('qrReaderBox');
+                await html5QrScanner.start(
                     { facingMode: 'environment' },
                     { fps: 10, qrbox: { width: 220, height: 220 } },
                     (decodedText) => {
-                        prosesKodeTerpindaiOpname(decodedText);
+                        catatScanUnitOpname(decodedText);
                     },
                     () => {}
                 );
-                isScannerRunning = true;
-                btnStart.classList.add('hidden');
-                btnStop.classList.remove('hidden');
-                showToast('Kamera QR aktif! Arahkan ke label unit.', 'success');
             } catch (err) {
-                placeholder.classList.remove('hidden');
-                showToast('Tidak dapat mengakses kamera: ' + err, 'error');
+                showToast('Gagal mengakses kamera: ' + err, 'error');
+                await hentikanKameraOpname();
             }
         }
 
         async function hentikanKameraOpname() {
-            if (html5QrScannerInstance && isScannerRunning) {
+            if (html5QrScanner) {
                 try {
-                    await html5QrScannerInstance.stop();
-                    await html5QrScannerInstance.clear();
-                } catch (e) {
-                    console.warn('Stop scanner:', e);
-                }
+                    await html5QrScanner.stop();
+                    html5QrScanner.clear();
+                } catch (e) {}
+                html5QrScanner = null;
             }
-            isScannerRunning = false;
-            document.getElementById('btnStartScanner')?.classList.remove('hidden');
-            document.getElementById('btnStopScanner')?.classList.add('hidden');
-            document.getElementById('qrReaderPlaceholder')?.classList.remove('hidden');
+            const ph = document.getElementById('qrReaderPlaceholder');
+            const btnStart = document.getElementById('btnStartScanner');
+            const btnStop = document.getElementById('btnStopScanner');
+            if (ph) ph.classList.remove('hidden');
+            if (btnStart) btnStart.classList.remove('hidden');
+            if (btnStop) btnStop.classList.add('hidden');
         }
 
         function handleManualScanOpname(e) {
@@ -3180,97 +2971,65 @@
             const input = document.getElementById('opnameManualKode');
             const kode = input.value.trim().toUpperCase();
             if (!kode) return;
-            prosesKodeTerpindaiOpname(kode);
+            catatScanUnitOpname(kode);
             input.value = '';
-            input.focus();
         }
 
-        function prosesKodeTerpindaiOpname(rawText) {
-            const kode = String(rawText || '').trim().toUpperCase();
+        function catatScanUnitOpname(rawCode) {
+            const kode = String(rawCode || '').trim().toUpperCase();
             if (!kode) return;
 
-            // Cegah double-trigger beruntun dalam 2 detik untuk kode yang sama
-            const now = Date.now();
-            if (lastScanCooldown.kode === kode && now - lastScanCooldown.ts < 2000) return;
-            lastScanCooldown = { kode, ts: now };
-
-            const unitObj = unitsData.find(u => u.kode_unit.toUpperCase() === kode);
-            if (!unitObj) {
+            const unit = unitsData.find(u => u.kode_unit.toUpperCase() === kode);
+            if (!unit) {
                 showToast(`Kode "${kode}" tidak terdaftar di database unit!`, 'error');
                 return;
             }
 
-            if (opnameScannedMap.has(kode)) {
-                showToast(`Unit ${kode} sudah dipindai sebelumnya`, 'info');
-                return;
+            if (!scannedUnitCodes.has(unit.kode_unit)) {
+                scannedUnitCodes.add(unit.kode_unit);
+                showToast(`Terpindai: ${unit.kode_unit} (${unit.items?.nama || '-'})`, 'success');
+                renderOpnamePage();
             }
-
-            opnameScannedMap.set(kode, {
-                kode,
-                unitObj,
-                waktu: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-            });
-
-            const targetLokasiId = parseInt(document.getElementById('opnameLokasiSelect')?.value);
-            if (unitObj.location_id !== targetLokasiId) {
-                showToast(`Terpindai: ${kode} (Tercatat di ${unitObj.locations?.nama || 'lokasi lain'})`, 'info');
-            } else {
-                showToast(`Cocok! Unit ${kode} terverifikasi di lokasi`, 'success');
-            }
-
-            renderOpnamePage();
         }
 
         function resetSesiOpname() {
-            opnameScannedMap.clear();
+            scannedUnitCodes.clear();
             renderOpnamePage();
-            showToast('Daftar scan sesi opname direset', 'info');
+            showToast('Sesi scan opname di-reset.', 'info');
         }
 
         function renderOpnamePage() {
-            const targetLokasiId = parseInt(document.getElementById('opnameLokasiSelect')?.value);
+            const targetLokId = parseInt(document.getElementById('opnameLokasiSelect')?.value);
             const tbody = document.getElementById('opnameTableBody');
             if (!tbody) return;
 
-            // Unit yang secara sistem terdaftar aktif di lokasi target
-            const unitDiLokasi = unitsData.filter(u => u.status === 'Aktif' && u.location_id === targetLokasiId);
-            const kodeDiLokasiSet = new Set(unitDiLokasi.map(u => u.kode_unit.toUpperCase()));
+            const terdaftarDiLokasi = unitsData.filter(u => u.location_id === targetLokId && u.status === 'Aktif');
+            const pindahanTerpindai = unitsData.filter(u => u.location_id !== targetLokId && scannedUnitCodes.has(u.kode_unit));
 
-            // Unit ekstra yang terpindai padahal di sistem tercatat di lokasi lain
-            const unitSalahLokasi = [];
-            opnameScannedMap.forEach((val, kode) => {
-                if (!kodeDiLokasiSet.has(kode)) {
-                    unitSalahLokasi.push(val.unitObj);
-                }
-            });
+            const sudahScanCount = terdaftarDiLokasi.filter(u => scannedUnitCodes.has(u.kode_unit)).length;
+            const belumDitemukanCount = terdaftarDiLokasi.length - sudahScanCount;
 
-            const totalTarget = unitDiLokasi.length;
-            const totalScannedDiLokasi = unitDiLokasi.filter(u => opnameScannedMap.has(u.kode_unit.toUpperCase())).length;
-            const totalMissing = totalTarget - totalScannedDiLokasi;
+            document.getElementById('opnameStatTarget').textContent = terdaftarDiLokasi.length;
+            document.getElementById('opnameStatScanned').textContent = sudahScanCount;
+            document.getElementById('opnameStatMissing').textContent = belumDitemukanCount;
 
-            document.getElementById('opnameStatTarget').textContent = totalTarget;
-            document.getElementById('opnameStatScanned').textContent = totalScannedDiLokasi;
-            document.getElementById('opnameStatMissing').textContent = totalMissing;
-
-            const semuaBaris = [
-                ...unitSalahLokasi.map(u => ({ unit: u, ekstra: true })),
-                ...unitDiLokasi.map(u => ({ unit: u, ekstra: false }))
-            ];
-
-            if (semuaBaris.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="4" class="py-8 text-center text-slate-400">Tidak ada unit aset aktif terdaftar di lokasi ini.</td></tr>';
+            const gabungan = [...terdaftarDiLokasi, ...pindahanTerpindai];
+            if (gabungan.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="4" class="py-8 text-center text-slate-400">Tidak ada unit aset terdaftar di lokasi ini.</td></tr>';
                 return;
             }
 
-            tbody.innerHTML = semuaBaris.map(({ unit: u, ekstra }) => {
-                const scanInfo = opnameScannedMap.get(u.kode_unit.toUpperCase());
+            tbody.innerHTML = gabungan.map(u => {
+                const isScanned = scannedUnitCodes.has(u.kode_unit);
+                const isWrongLoc = u.location_id !== targetLokId;
+
                 let statusHtml = '';
-                if (ekstra) {
-                    statusHtml = `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 font-semibold">Pindahan dari ${u.locations?.nama || '?'} (${scanInfo.waktu})</span>`;
-                } else if (scanInfo) {
-                    statusHtml = `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 font-semibold"><i class="fa-solid fa-check mr-1"></i>Ditemukan (${scanInfo.waktu})</span>`;
+                if (isWrongLoc) {
+                    statusHtml = `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 font-semibold">Terpindai (Tercatat di: ${u.locations?.nama || '-'})</span>`;
+                } else if (isScanned) {
+                    statusHtml = '<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 font-semibold"><i class="fa-solid fa-check mr-1"></i>Cocok / Ada</span>';
                 } else {
-                    statusHtml = `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400 font-semibold">Belum Discan</span>`;
+                    statusHtml = '<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400 font-semibold">Belum Terpindai</span>';
                 }
 
                 return `
@@ -3279,9 +3038,7 @@
                         <td class="py-3 px-4 font-semibold">${u.items?.nama || '-'}</td>
                         <td class="py-3 px-4">${statusHtml}</td>
                         <td class="py-3 px-4 text-center">
-                            ${!scanInfo
-                                ? `<button type="button" onclick="prosesKodeTerpindaiOpname('${u.kode_unit}')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-600 hover:text-emerald-700 dark:bg-slate-800 font-semibold">Tandai Ada</button>`
-                                : `<span class="text-emerald-600 font-bold"><i class="fa-solid fa-circle-check"></i></span>`}
+                            ${!isScanned ? `<button type="button" onclick="catatScanUnitOpname('${u.kode_unit}')" class="px-2.5 py-1 bg-slate-100 hover:bg-emerald-100 text-slate-600 hover:text-emerald-700 rounded-lg font-semibold transition">Tandai Ada</button>` : '<span class="text-emerald-600 font-bold"><i class="fa-solid fa-circle-check"></i></span>'}
                         </td>
                     </tr>
                 `;
@@ -3289,106 +3046,85 @@
         }
 
         async function simpanHasilOpnameKeDatabase() {
-            if (!canEdit()) return showToast('Silakan login sebagai Admin/Operator untuk sinkronisasi', 'error');
-            if (opnameScannedMap.size === 0) return showToast('Belum ada unit yang dipindai pada sesi ini', 'error');
+            if (!canEdit()) return showToast('Silakan login sebagai Admin/Operator', 'error');
+            const targetLokId = parseInt(document.getElementById('opnameLokasiSelect').value);
+            const pindahanTerpindai = unitsData.filter(u => u.location_id !== targetLokId && scannedUnitCodes.has(u.kode_unit));
 
-            const targetLokasiId = parseInt(document.getElementById('opnameLokasiSelect')?.value);
-            const targetLokasiObj = daftarLokasi.find(l => l.id === targetLokasiId);
-            const btn = document.getElementById('btnSimpanHasilOpname');
-            const old = btn.innerHTML;
-            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Menyinkronkan...';
-            btn.disabled = true;
+            if (pindahanTerpindai.length === 0) {
+                return showToast('Semua unit terpindai sudah sesuai dengan lokasinya.', 'success');
+            }
 
             try {
-                let jumlahPindah = 0;
-                for (const [, info] of opnameScannedMap.entries()) {
-                    const u = info.unitObj;
-                    if (u.location_id !== targetLokasiId) {
-                        await supabaseClient.from('item_units').update({
-                            location_id: targetLokasiId,
-                            tgl_update: new Date().toISOString()
-                        }).eq('id', u.id);
+                for (const u of pindahanTerpindai) {
+                    await supabaseClient.from('item_units').update({
+                        location_id: targetLokId,
+                        tgl_update: new Date().toISOString()
+                    }).eq('id', u.id);
 
-                        await supabaseClient.from('transactions').insert([{
-                            tgl: new Date().toISOString(),
-                            tipe: 'Pindah',
-                            item_id: u.item_id,
-                            unit_id: u.id,
-                            qty: 1,
-                            dari_lokasi: u.location_id,
-                            ke_lokasi: targetLokasiId,
-                            catatan: `Penyesuaian lokasi via Stock Opname (${targetLokasiObj?.nama || ''})`,
-                            user_id: currentUser ? currentUser.id : null
-                        }]);
-                        jumlahPindah++;
-                    }
+                    await supabaseClient.from('transactions').insert([{
+                        tgl: new Date().toISOString(),
+                        tipe: 'Pindah',
+                        item_id: u.item_id,
+                        unit_id: u.id,
+                        qty: 1,
+                        dari_lokasi: u.location_id,
+                        ke_lokasi: targetLokId,
+                        catatan: 'Sinkronisasi Lokasi via Stock Opname',
+                        user_id: currentUser ? currentUser.id : null
+                    }]);
                 }
 
-                showToast(
-                    jumlahPindah > 0
-                        ? `Opname selesai! ${opnameScannedMap.size} unit diverifikasi & ${jumlahPindah} unit dipindahkan ke ${targetLokasiObj?.nama}.`
-                        : `Opname selesai! ${opnameScannedMap.size} unit terverifikasi cocok.`,
-                    'success'
-                );
-                opnameScannedMap.clear();
-                await muatUnits();
+                showToast(`${pindahanTerpindai.length} unit berhasil disinkronkan ke lokasi baru!`, 'success');
                 await muatDataDariSupabase();
+                await muatUnits();
                 renderOpnamePage();
             } catch (err) {
                 showToast('Gagal sinkronisasi opname: ' + err.message, 'error');
-            } finally {
-                btn.innerHTML = old;
-                btn.disabled = false;
             }
         }
 
         function onOpnameStokItemChange() {
-            const itemId = parseInt(document.getElementById('opnameStokItemSelect')?.value);
+            const itemId = parseInt(document.getElementById('opnameStokItemSelect').value);
             const barang = inventoryData.find(i => i.itemId === itemId);
             const box = document.getElementById('opnameStokDetailBox');
             if (!barang) {
-                box?.classList.add('hidden');
+                box.classList.add('hidden');
                 return;
             }
-            box?.classList.remove('hidden');
+            box.classList.remove('hidden');
             document.getElementById('opnameStokSistemVal').textContent = `${formatNumber(barang.stok)} ${barang.satuan}`;
             document.getElementById('opnameStokFisikInput').value = barang.stok;
         }
 
         async function simpanPenyesuaianStokOpname() {
-            if (!canEdit()) return showToast('Silakan login sebagai Admin/Operator', 'error');
-            const itemId = parseInt(document.getElementById('opnameStokItemSelect')?.value);
+            if (!canEdit()) return showToast('Akses ditolak', 'error');
+            const itemId = parseInt(document.getElementById('opnameStokItemSelect').value);
             const barang = inventoryData.find(i => i.itemId === itemId);
             if (!barang) return;
 
             const fisik = parseFloat(document.getElementById('opnameStokFisikInput').value);
-            const catatanExtra = document.getElementById('opnameStokCatatan').value.trim();
-            const lokasiId = parseInt(document.getElementById('opnameLokasiSelect')?.value) || null;
-
-            if (isNaN(fisik) || fisik < 0) return showToast('Masukkan angka stok fisik yang valid', 'error');
+            const catatan = document.getElementById('opnameStokCatatan').value.trim();
+            if (isNaN(fisik) || fisik < 0) return showToast('Nilai hasil ukur fisik tidak valid', 'error');
 
             const selisih = fisik - barang.stok;
-            if (Math.abs(selisih) < 0.0001) {
-                return showToast('Stok fisik sudah sama dengan stok sistem (tidak ada selisih)', 'info');
-            }
+            if (selisih === 0) return showToast('Stok fisik sudah sama dengan stok sistem.', 'info');
 
-            const tipeTrx = selisih > 0 ? 'Masuk' : 'Keluar';
-            const qtySelisih = Math.abs(selisih);
+            const targetLokId = parseInt(document.getElementById('opnameLokasiSelect').value) || (daftarLokasi[0]?.id || null);
 
             try {
                 const { error } = await supabaseClient.from('transactions').insert([{
                     tgl: new Date().toISOString(),
-                    tipe: tipeTrx,
+                    tipe: selisih > 0 ? 'Masuk' : 'Keluar',
                     item_id: itemId,
-                    qty: qtySelisih,
-                    dari_lokasi: tipeTrx === 'Keluar' ? lokasiId : null,
-                    ke_lokasi: tipeTrx === 'Masuk' ? lokasiId : null,
-                    catatan: `Stock Opname (${formatNumber(barang.stok)} → ${formatNumber(fisik)} ${barang.satuan})${catatanExtra ? ' - ' + catatanExtra : ''}`,
+                    qty: Math.abs(selisih),
+                    dari_lokasi: selisih < 0 ? targetLokId : null,
+                    ke_lokasi: selisih > 0 ? targetLokId : null,
+                    catatan: `Penyesuaian Stock Opname (${barang.stok} → ${fisik})${catatan ? ': ' + catatan : ''}`,
                     user_id: currentUser ? currentUser.id : null
                 }]);
                 if (error) throw error;
 
-                showToast(`Penyesuaian stok ${barang.nama} (${selisih > 0 ? '+' : '-'}${formatNumber(qtySelisih)} ${barang.satuan}) tersimpan!`, 'success');
+                showToast('Penyesuaian stok berhasil disimpan!', 'success');
                 document.getElementById('opnameStokCatatan').value = '';
                 await muatDataDariSupabase();
                 initOpnamePage();
@@ -3398,168 +3134,108 @@
         }
 
         // ==========================================
-        // 13. USER MANAGEMENT (PAKET 2)
+        // 13. USER MANAGEMENT
         // ==========================================
-        let daftarUsersData = [];
+        let daftarUsersCache = [];
 
         async function muatDaftarUsers() {
             const tbody = document.getElementById('usersTableBody');
             const notice = document.getElementById('usersAccessNotice');
-            const isAdmin = currentUser && userRole === 'admin';
-
-            if (notice) notice.classList.toggle('hidden', isAdmin);
             if (!tbody) return;
 
-            tbody.innerHTML = '<tr><td colspan="4" class="py-8 text-center text-slate-400"><i class="fa-solid fa-spinner fa-spin mr-1"></i> Memuat daftar pengguna...</td></tr>';
+            const isAdmin = currentUser && userRole === 'admin';
+            if (notice) notice.classList.toggle('hidden', isAdmin);
 
             try {
                 const { data, error } = await supabaseClient
                     .from('profiles')
-                    .select('*')
-                    .order('role', { ascending: true });
-
+                    .select('id, full_name, email, role')
+                    .order('full_name', { ascending: true });
                 if (error) throw error;
-                daftarUsersData = data || [];
-                renderUsersTable();
+
+                daftarUsersCache = data || [];
+                tbody.innerHTML = daftarUsersCache.map(u => {
+                    const role = (u.role || 'viewer').toLowerCase();
+                    const roleBadge = role === 'admin'
+                        ? '<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 uppercase">ADMIN</span>'
+                        : role === 'operator'
+                            ? '<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 uppercase">OPERATOR</span>'
+                            : '<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 uppercase">VIEWER</span>';
+
+                    return `
+                        <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                            <td class="py-3.5 px-5 font-semibold">${u.full_name || '-'}</td>
+                            <td class="py-3.5 px-5 text-xs text-slate-500 font-mono">${u.email || u.id}</td>
+                            <td class="py-3.5 px-5 text-center">${roleBadge}</td>
+                            <td class="py-3.5 px-5 text-center">
+                                ${isAdmin ? `<button onclick="bukaEditUserRole('${u.id}')" class="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-bold transition"><i class="fa-solid fa-pen mr-1"></i> Ubah Role</button>` : '<span class="text-xs text-slate-400">Read-Only</span>'}
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
             } catch (err) {
-                console.error('Load users error:', err);
-                tbody.innerHTML = `<tr><td colspan="4" class="py-8 text-center text-rose-500 text-xs">Gagal memuat data profiles: ${err.message}</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="4" class="py-6 text-center text-xs text-rose-500">Gagal memuat daftar user: ${err.message}</td></tr>`;
             }
         }
 
-        function renderUsersTable() {
-            const tbody = document.getElementById('usersTableBody');
-            if (!tbody) return;
-            const isAdmin = currentUser && userRole === 'admin';
-
-            if (daftarUsersData.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="4" class="py-8 text-center text-slate-400">Belum ada data profil pengguna.</td></tr>';
-                return;
-            }
-
-            tbody.innerHTML = daftarUsersData.map(u => {
-                const role = (u.role || 'viewer').toLowerCase();
-                const displayName = u.full_name || u.nama || (u.email ? u.email.split('@')[0] : 'Pengguna');
-                const isSelf = currentUser && currentUser.id === u.id;
-
-                const roleBadge = role === 'admin'
-                    ? '<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"><i class="fa-solid fa-shield-halved mr-1"></i>ADMIN</span>'
-                    : role === 'operator'
-                        ? '<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"><i class="fa-solid fa-user-gear mr-1"></i>OPERATOR</span>'
-                        : '<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"><i class="fa-solid fa-eye mr-1"></i>VIEWER</span>';
-
-                return `
-                    <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
-                        <td class="py-3.5 px-5">
-                            <div class="flex items-center gap-3">
-                                <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-slate-700 to-slate-600 text-white flex items-center justify-center text-xs font-bold shrink-0">
-                                    ${displayName.charAt(0).toUpperCase()}
-                                </div>
-                                <div>
-                                    <p class="font-bold text-slate-800 dark:text-slate-200">${displayName} ${isSelf ? '<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">Anda</span>' : ''}</p>
-                                </div>
-                            </div>
-                        </td>
-                        <td class="py-3.5 px-5 text-xs text-slate-500 font-mono">${u.email || u.id}</td>
-                        <td class="py-3.5 px-5 text-center">${roleBadge}</td>
-                        <td class="py-3.5 px-5 text-center">
-                            ${isAdmin
-                                ? `<button type="button" onclick="bukaEditUserMgmt('${u.id}')" class="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300 text-xs font-bold transition"><i class="fa-solid fa-pen mr-1"></i> Ubah Role</button>`
-                                : '<span class="text-xs text-slate-400">-</span>'}
-                        </td>
-                    </tr>
-                `;
-            }).join('');
-        }
-
-        function bukaEditUserMgmt(userId) {
-            if (!(currentUser && userRole === 'admin')) {
-                return showToast('Hanya Admin yang dapat mengubah role pengguna', 'error');
-            }
-            const u = daftarUsersData.find(x => x.id === userId);
+        function bukaEditUserRole(userId) {
+            const u = daftarUsersCache.find(x => x.id === userId);
             if (!u) return;
-
             document.getElementById('editUserId').value = u.id;
-            document.getElementById('editUserFullName').value = u.full_name || u.nama || (u.email ? u.email.split('@')[0] : '');
+            document.getElementById('editUserFullName').value = u.full_name || '';
             document.getElementById('editUserEmail').value = u.email || u.id;
-            document.getElementById('editUserRole').value = (u.role || 'operator').toLowerCase();
+            document.getElementById('editUserRole').value = (u.role || 'viewer').toLowerCase();
             bukaModal('modalUserMgmt');
         }
 
         async function handleSimpanUserMgmt(e) {
             e.preventDefault();
-            if (!(currentUser && userRole === 'admin')) {
-                return showToast('Akses ditolak: Khusus Admin', 'error');
-            }
+            if (!(currentUser && userRole === 'admin')) return showToast('Hanya Admin yang dapat mengubah role!', 'error');
 
-            const userId = document.getElementById('editUserId').value;
+            const id = document.getElementById('editUserId').value;
             const fullName = document.getElementById('editUserFullName').value.trim();
-            const newRole = document.getElementById('editUserRole').value;
-            const btn = document.getElementById('btnSubmitUserMgmt');
-            const old = btn.innerHTML;
-            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Menyimpan...';
-            btn.disabled = true;
+            const role = document.getElementById('editUserRole').value;
 
             try {
                 const { error } = await supabaseClient
                     .from('profiles')
-                    .update({ full_name: fullName, role: newRole })
-                    .eq('id', userId);
-
+                    .update({ full_name: fullName, role: role })
+                    .eq('id', id);
                 if (error) throw error;
 
-                showToast('Hak akses pengguna berhasil diperbarui!', 'success');
+                showToast('Hak akses user berhasil diperbarui!', 'success');
                 tutupModal('modalUserMgmt');
                 await muatDaftarUsers();
-                if (currentUser.id === userId) {
-                    await cekSesiAktif();
-                }
             } catch (err) {
-                showToast('Gagal menyimpan perubahan user: ' + err.message, 'error');
-            } finally {
-                btn.innerHTML = old;
-                btn.disabled = false;
+                showToast('Gagal memperbarui user: ' + err.message, 'error');
             }
         }
 
         // ==========================================
-        // 14. PENGATURAN SISTEM (KATEGORI, LOKASI, CSV)
+        // 14. PENGATURAN (KATEGORI, LOKASI & EKSPOR CSV)
         // ==========================================
         function renderPengaturanPage() {
-            const listKat = document.getElementById('listKategoriSettings');
-            const listLok = document.getElementById('listLokasiSettings');
-            const badgeKat = document.getElementById('badgeCountKategori');
-            const badgeLok = document.getElementById('badgeCountLokasi');
             const bolehEdit = canEdit();
+            document.getElementById('badgeCountKategori').textContent = daftarKategori.length;
+            document.getElementById('badgeCountLokasi').textContent = daftarLokasi.length;
 
-            if (badgeKat) badgeKat.textContent = daftarKategori.length;
-            if (badgeLok) badgeLok.textContent = daftarLokasi.length;
+            document.getElementById('listKategoriSettings').innerHTML = daftarKategori.length === 0
+                ? '<p class="py-4 text-center text-xs text-slate-400">Belum ada kategori.</p>'
+                : daftarKategori.map(k => `
+                    <div class="py-2.5 px-2 flex items-center justify-between text-sm">
+                        <span class="font-medium text-slate-700 dark:text-slate-200">${k.nama}</span>
+                        ${bolehEdit ? `<button onclick="hapusKategori(${k.id}, '${k.nama}')" class="p-1.5 text-slate-400 hover:text-rose-600 transition" title="Hapus"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
+                    </div>
+                `).join('');
 
-            if (listKat) {
-                listKat.innerHTML = daftarKategori.length === 0
-                    ? '<p class="py-4 text-center text-xs text-slate-400">Belum ada kategori</p>'
-                    : daftarKategori.map(k => `
-                        <div class="py-2.5 flex items-center justify-between text-sm">
-                            <span class="font-medium text-slate-700 dark:text-slate-300"><i class="fa-solid fa-tag text-indigo-500 mr-2 text-xs"></i>${k.nama}</span>
-                            ${bolehEdit
-                                ? `<button type="button" onclick="hapusKategori(${k.id}, '${k.nama.replace(/'/g, "\'")}')" class="p-1.5 text-slate-400 hover:text-rose-600 transition" title="Hapus Kategori"><i class="fa-solid fa-trash text-xs"></i></button>`
-                                : ''}
-                        </div>
-                    `).join('');
-            }
-
-            if (listLok) {
-                listLok.innerHTML = daftarLokasi.length === 0
-                    ? '<p class="py-4 text-center text-xs text-slate-400">Belum ada lokasi</p>'
-                    : daftarLokasi.map(l => `
-                        <div class="py-2.5 flex items-center justify-between text-sm">
-                            <span class="font-medium text-slate-700 dark:text-slate-300"><i class="fa-solid fa-location-dot text-rose-500 mr-2 text-xs"></i>${l.nama}</span>
-                            ${bolehEdit
-                                ? `<button type="button" onclick="hapusLokasi(${l.id}, '${l.nama.replace(/'/g, "\'")}')" class="p-1.5 text-slate-400 hover:text-rose-600 transition" title="Hapus Lokasi"><i class="fa-solid fa-trash text-xs"></i></button>`
-                                : ''}
-                        </div>
-                    `).join('');
-            }
+            document.getElementById('listLokasiSettings').innerHTML = daftarLokasi.length === 0
+                ? '<p class="py-4 text-center text-xs text-slate-400">Belum ada lokasi.</p>'
+                : daftarLokasi.map(l => `
+                    <div class="py-2.5 px-2 flex items-center justify-between text-sm">
+                        <span class="font-medium text-slate-700 dark:text-slate-200">${l.nama}</span>
+                        ${bolehEdit ? `<button onclick="hapusLokasi(${l.id}, '${l.nama}')" class="p-1.5 text-slate-400 hover:text-rose-600 transition" title="Hapus"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
+                    </div>
+                `).join('');
         }
 
         async function handleTambahKategori(e) {
@@ -3568,10 +3244,6 @@
             const input = document.getElementById('inputNamaKategori');
             const nama = input.value.trim();
             if (!nama) return;
-
-            if (daftarKategori.some(k => k.nama.toLowerCase() === nama.toLowerCase())) {
-                return showToast(`Kategori "${nama}" sudah ada!`, 'error');
-            }
 
             try {
                 const { error } = await supabaseClient.from('categories').insert([{ nama }]);
@@ -3585,22 +3257,17 @@
             }
         }
 
-        function hapusKategori(id, nama) {
+        async function hapusKategori(id, nama) {
             if (!canEdit()) return showToast('Akses ditolak', 'error');
-            mintaVerifikasiKeamanan(
-                `Hapus kategori <b>"${nama}"</b> dari sistem? (Gagal jika masih dipakai oleh barang)`,
-                async () => {
-                    try {
-                        const { error } = await supabaseClient.from('categories').delete().eq('id', id);
-                        if (error) throw error;
-                        showToast(`Kategori "${nama}" dihapus`, 'success');
-                        await muatDataDariSupabase();
-                        renderPengaturanPage();
-                    } catch (err) {
-                        showToast('Tidak dapat menghapus: ' + err.message, 'error');
-                    }
-                }
-            );
+            try {
+                const { error } = await supabaseClient.from('categories').delete().eq('id', id);
+                if (error) throw error;
+                showToast(`Kategori "${nama}" dihapus.`, 'success');
+                await muatDataDariSupabase();
+                renderPengaturanPage();
+            } catch (err) {
+                showToast('Gagal menghapus kategori (pastikan tidak dipakai barang): ' + err.message, 'error');
+            }
         }
 
         async function handleTambahLokasi(e) {
@@ -3609,10 +3276,6 @@
             const input = document.getElementById('inputNamaLokasi');
             const nama = input.value.trim();
             if (!nama) return;
-
-            if (daftarLokasi.some(l => l.nama.toLowerCase() === nama.toLowerCase())) {
-                return showToast(`Lokasi "${nama}" sudah ada!`, 'error');
-            }
 
             try {
                 const { error } = await supabaseClient.from('locations').insert([{ nama }]);
@@ -3626,22 +3289,17 @@
             }
         }
 
-        function hapusLokasi(id, nama) {
+        async function hapusLokasi(id, nama) {
             if (!canEdit()) return showToast('Akses ditolak', 'error');
-            mintaVerifikasiKeamanan(
-                `Hapus lokasi <b>"${nama}"</b> dari sistem? (Gagal jika masih memiliki riwayat/unit)`,
-                async () => {
-                    try {
-                        const { error } = await supabaseClient.from('locations').delete().eq('id', id);
-                        if (error) throw error;
-                        showToast(`Lokasi "${nama}" dihapus`, 'success');
-                        await muatDataDariSupabase();
-                        renderPengaturanPage();
-                    } catch (err) {
-                        showToast('Tidak dapat menghapus: ' + err.message, 'error');
-                    }
-                }
-            );
+            try {
+                const { error } = await supabaseClient.from('locations').delete().eq('id', id);
+                if (error) throw error;
+                showToast(`Lokasi "${nama}" dihapus.`, 'success');
+                await muatDataDariSupabase();
+                renderPengaturanPage();
+            } catch (err) {
+                showToast('Gagal menghapus lokasi (pastikan tidak dipakai unit/transaksi): ' + err.message, 'error');
+            }
         }
 
         function unduhFileCsv(filename, rows) {
@@ -3651,54 +3309,39 @@
             const a = document.createElement('a');
             a.href = url;
             a.download = filename;
-            document.body.appendChild(a);
             a.click();
-            document.body.removeChild(a);
             URL.revokeObjectURL(url);
         }
 
         function eksporCsvMaster() {
-            const header = ['Kode Barang', 'Nama Barang', 'Kategori', 'Tipe', 'Satuan', 'Stok / Total Unit', 'Batas Min', 'Status'];
+            const headers = ['Kode Barang', 'Nama Barang', 'Kategori', 'Tipe', 'Satuan', 'Stok / Unit Aktif', 'Batas Min', 'Keterangan'];
             const rows = inventoryData.map(i => [
-                i.kode,
-                i.nama,
-                i.kategori,
-                i.tipe.toUpperCase(),
-                i.satuan,
+                i.kode, i.nama, i.kategori, i.tipe, i.satuan,
                 i.tipe === 'aset' ? i.totalUnit : i.stok,
-                i.minStock,
-                i.status
+                i.minStock, i.keterangan
             ]);
-            const tgl = new Date().toISOString().slice(0, 10);
-            unduhFileCsv(`MDI_Master_Barang_${tgl}.csv`, [header, ...rows]);
+            unduhFileCsv(`MDI_Master_Barang_${new Date().toISOString().slice(0, 10)}.csv`, [headers, ...rows]);
             showToast('File CSV Master Barang berhasil diunduh!', 'success');
         }
 
         function eksporCsvTransaksi() {
-            const header = ['Waktu', 'Tipe', 'Kode Barang', 'Nama Barang', 'Kode Unit', 'Qty', 'Dari Lokasi', 'Ke Lokasi', 'Catatan'];
+            const headers = ['Waktu', 'Tipe', 'Kode Barang', 'Nama Barang', 'Kode Unit', 'Qty', 'Dari Lokasi', 'Ke Lokasi', 'Catatan'];
             const rows = riwayatData.map(r => [
-                new Date(r.tgl).toLocaleString('id-ID'),
-                r.tipe,
-                r.kode_barang,
-                r.nama_barang,
-                r.kode_unit || '-',
-                r.qty,
-                r.dari_lokasi || '-',
-                r.ke_lokasi || '-',
-                r.catatan || ''
+                r.tgl, r.tipe, r.kode_barang, r.nama_barang, r.kode_unit || '',
+                r.qty, r.dari_lokasi || '', r.ke_lokasi || '', r.catatan || ''
             ]);
-            const tgl = new Date().toISOString().slice(0, 10);
-            unduhFileCsv(`MDI_Riwayat_Transaksi_${tgl}.csv`, [header, ...rows]);
+            unduhFileCsv(`MDI_Riwayat_Transaksi_${new Date().toISOString().slice(0, 10)}.csv`, [headers, ...rows]);
             showToast('File CSV Riwayat Transaksi berhasil diunduh!', 'success');
         }
 
-        window.addEventListener('DOMContentLoaded', async () => {
+        // ==========================================
+        // 15. INISIALISASI APLIKASI
+        // ==========================================
+        document.addEventListener('DOMContentLoaded', async () => {
             initTheme();
-            gantiHalaman('dashboard');
             await cekSesiAktif();
             await muatDataDariSupabase();
-            populateUnitDropdowns();
-            await muatUnits();
+            gantiHalaman('dashboard');
         });
     </script>
 </body>
