@@ -1437,7 +1437,7 @@
                 inventoryData = allItems.filter(i => i.status !== 'Arsip');
                 archivedInventoryData = allItems.filter(i => i.status === 'Arsip');
 
-                const { data: transData } = await supabaseClient.from('v_transaksi_lengkap').select('*').order('tgl', { ascending: false });
+                const { data: transData } = await supabaseClient.from('v_transaksi_lengkap').select('*').order('created_at', { ascending: false });
                 riwayatData = transData || [];
 
                 populateMasterDropdown();
@@ -2613,7 +2613,7 @@
                 let { data, error } = await supabaseClient
                     .from('v_transaksi_lengkap')
                     .select('*')
-                    .order('tgl', { ascending: false })
+                    .order('created_at', { ascending: false })
                     .limit(100);
 
                 if (error || !data) {
