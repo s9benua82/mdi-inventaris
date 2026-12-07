@@ -1844,21 +1844,26 @@
         }
 
         function updateFormTransaksiUI() {
-            const tipe = document.querySelector('input[name="trxTipe"]:checked')?.value || 'Masuk';
-            const boxDari = document.getElementById('boxTrxDariLokasi');
-            const boxKe = document.getElementById('boxTrxKeLokasi');
+         const tipe = document.querySelector('input[name="trxTipe"]:checked')?.value || 'Masuk';
+         const boxDari = document.getElementById('boxTrxDariLokasi');
+         const boxKe = document.getElementById('boxTrxKeLokasi');
 
-            if (tipe === 'Masuk') {
-                boxDari.classList.add('hidden');
-                boxKe.classList.remove('hidden');
-            } else if (tipe === 'Keluar') {
-                boxDari.classList.remove('hidden');
-                boxKe.classList.add('hidden');
-            } else {
-                boxDari.classList.remove('hidden');
-                boxKe.classList.remove('hidden');
-            }
-        }
+         if (tipe === 'Masuk') {
+             boxDari.classList.add('hidden');
+             boxKe.classList.remove('hidden');
+         } else if (tipe === 'Keluar') {
+             boxDari.classList.remove('hidden');
+             boxKe.classList.add('hidden');
+         } else {
+             boxDari.classList.remove('hidden');
+             boxKe.classList.remove('hidden');
+         }
+
+         // Perbarui tampilan pilihan unit & kolom Qty jika barang sudah terpilih
+         if (document.getElementById('trxBarangSelect')?.value) {
+             onTrxBarangChange();
+         }
+     }
 
         function onTrxBarangChange() {
             const itemId = parseInt(document.getElementById('trxBarangSelect').value);
@@ -1881,10 +1886,19 @@
                 qtyInput.value = '';
                 qtyInput.placeholder = `Jumlah (${barang.satuan})`;
             } else {
+            const tipeTrxAktif = document.querySelector('input[name="trxTipe"]:checked')?.value || 'Masuk';
+            if (tipeTrxAktif === 'Masuk') {
+                infoEl.textContent = `Barang tipe ASET (${barang.totalUnit} unit aktif). Masukkan jumlah unit baru yang akan dibuat otomatis:`;
+                boxUnit.classList.add('hidden');
+                qtyInput.readOnly = false;
+                qtyInput.value = qtyInput.value || 1;
+                qtyInput.placeholder = 'Jumlah unit baru (misal: 3)';
+            } else {
                 infoEl.textContent = `Barang tipe ASET (${barang.totalUnit} unit aktif). Pilih unit fisik di bawah:`;
                 boxUnit.classList.remove('hidden');
                 qtyInput.value = 1;
                 qtyInput.readOnly = true;
+            }
 
                 const unitBarangIni = unitsData.filter(u => u.item_id === itemId && u.status === 'Aktif');
                 const selUnit = document.getElementById('trxUnitSelect');
@@ -1932,7 +1946,7 @@
             }
 
             let unitId = null;
-            if (barang.tipe === 'aset') {
+            if (barang.tipe === 'aset' && tipe !== 'Masuk') {
                 unitId = parseInt(document.getElementById('trxUnitSelect').value);
                 if (!unitId) return showToast('Pilih unit fisik terlebih dahulu!', 'error');
             }
@@ -1943,37 +1957,88 @@
             btn.disabled = true;
 
             try {
-                const payload = {
-                    tgl: tglVal ? new Date(tglVal).toISOString() : new Date().toISOString(),
-                    tipe: tipe,
-                    item_id: itemId,
-                    unit_id: unitId,
-                    qty: qty,
-                    dari_lokasi: (tipe === 'Keluar' || tipe === 'Pindah') ? dariLokasi : null,
-                    ke_lokasi: (tipe === 'Masuk' || tipe === 'Pindah') ? keLokasi : null,
-                    catatan: catatan || null,
-                    user_id: currentUser ? currentUser.id : null
-                };
+                // Jika transaksi MASUK untuk barang tipe ASET: buat kode unit berurutan otomatis sejumlah Qty
+                if (barang.tipe === 'aset' && tipe === 'Masuk') {
+                    const existingUnits = unitsData.filter(u => String(u.item_id) === String(itemId));
+                    let maxNum = 0;
+                    const prefix = `${barang.kode}-`;
+                    existingUnits.forEach(u => {
+                        const k = String(u.kode_unit || '');
+                        if (k.startsWith(prefix)) {
+                            const numPart = parseInt(k.slice(prefix.length), 10);
+                            if (!isNaN(numPart) && numPart > maxNum) maxNum = numPart;
+                        }
+                    });
 
-                const { error } = await supabaseClient.from('transactions').insert([payload]);
-                if (error) throw error;
-
-                // Jika barang tipe aset dan ada perpindahan/keluar, sinkronkan lokasi/status unit
-                if (barang.tipe === 'aset' && unitId) {
-                    if (tipe === 'Pindah' && keLokasi) {
-                        await supabaseClient.from('item_units').update({
-                            location_id: keLokasi,
-                            tgl_update: new Date().toISOString()
-                        }).eq('id', unitId);
-                    } else if (tipe === 'Masuk' && keLokasi) {
-                        await supabaseClient.from('item_units').update({
-                            location_id: keLokasi,
+                    const newUnitsPayload = [];
+                    const kodeBaruList = [];
+                    for (let i = 1; i <= qty; i++) {
+                        const nextSeq = String(maxNum + i).padStart(3, '0');
+                        const kodeBaru = `${prefix}${nextSeq}`;
+                        kodeBaruList.push(kodeBaru);
+                        newUnitsPayload.push({
+                            item_id: itemId,
+                            kode_unit: kodeBaru,
+                            location_id: keLokasi || null,
                             status: 'Aktif',
+                            kondisi: 'Baik',
                             tgl_update: new Date().toISOString()
-                        }).eq('id', unitId);
+                        });
+                    }
+
+                    const { data: insertedUnits, error: errUnit } = await supabaseClient
+                        .from('item_units')
+                        .insert(newUnitsPayload)
+                        .select();
+                    if (errUnit) throw errUnit;
+
+                    const catatanOtomatis = `${catatan ? catatan + ' | ' : ''}Unit baru: ${kodeBaruList.join(', ')}`;
+                    const payloadMasukAset = {
+                        tgl: tglVal ? new Date(tglVal).toISOString() : new Date().toISOString(),
+                        tipe: 'Masuk',
+                        item_id: itemId,
+                        unit_id: (insertedUnits && insertedUnits.length === 1) ? insertedUnits[0].id : null,
+                        qty: qty,
+                        dari_lokasi: null,
+                        ke_lokasi: keLokasi || null,
+                        catatan: catatanOtomatis,
+                        user_id: currentUser ? currentUser.id : null
+                    };
+
+                    const { error: errTrx } = await supabaseClient.from('transactions').insert([payloadMasukAset]);
+                    if (errTrx) throw errTrx;
+                } else {
+                    // Alur normal untuk barang STOK atau transaksi KELUAR / PINDAH pada ASET
+                    const payload = {
+                        tgl: tglVal ? new Date(tglVal).toISOString() : new Date().toISOString(),
+                        tipe: tipe,
+                        item_id: itemId,
+                        unit_id: unitId,
+                        qty: qty,
+                        dari_lokasi: (tipe === 'Keluar' || tipe === 'Pindah') ? dariLokasi : null,
+                        ke_lokasi: (tipe === 'Masuk' || tipe === 'Pindah') ? keLokasi : null,
+                        catatan: catatan || null,
+                        user_id: currentUser ? currentUser.id : null
+                    };
+
+                    const { error } = await supabaseClient.from('transactions').insert([payload]);
+                    if (error) throw error;
+
+                    // Jika barang tipe aset dan ada perpindahan/keluar, sinkronkan lokasi/status unit
+                    if (barang.tipe === 'aset' && unitId) {
+                        if (tipe === 'Pindah' && keLokasi) {
+                            await supabaseClient.from('item_units').update({
+                                location_id: keLokasi,
+                                tgl_update: new Date().toISOString()
+                            }).eq('id', unitId);
+                        } else if (tipe === 'Keluar') {
+                            await supabaseClient.from('item_units').update({
+                                status: 'Nonaktif',
+                                tgl_update: new Date().toISOString()
+                            }).eq('id', unitId);
+                        }
                     }
                 }
-
                 showToast(`Transaksi ${tipe} (${barang.nama}) berhasil dicatat!`, 'success');
                 tutupModal('modalTambahTransaksi');
 
