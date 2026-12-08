@@ -2851,47 +2851,120 @@
                 return matchSearch && matchBarang && matchLokasi;
             });
         }
+        
+let expandedBarcodeUnitId = null;
 
         function renderBarcodePage() {
-            const grid = document.getElementById('barcodeGridContainer');
+            const container = document.getElementById('barcodeAccordionList');
             const emptyEl = document.getElementById('barcodeEmptyState');
-            if (!grid) return;
+            if (!container) return;
 
             const list = getFilteredBarcodeUnits();
             emptyEl.classList.toggle('hidden', list.length > 0);
+            if (list.length === 0) {
+                container.innerHTML = '';
+                updateBarcodeCounter();
+                return;
+            }
 
-            grid.innerHTML = list.map(u => {
-                const checked = selectedBarcodeUnitIds.has(u.id);
-                return `
-                    <div onclick="toggleBarcodeSelect(${u.id})" class="cursor-pointer p-4 rounded-2xl border transition ${checked ? 'border-purple-500 bg-purple-50/60 dark:bg-purple-950/30 shadow-sm' : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-purple-300'}">
-                        <div class="flex items-start justify-between gap-2 mb-3">
-                            <div class="min-w-0">
-                                <p class="font-mono text-xs font-extrabold text-slate-900 dark:text-white">${u.kode_unit}</p>
-                                <p class="text-xs font-semibold text-slate-600 dark:text-slate-300 truncate">${u.items?.nama || '-'}</p>
-                                <p class="text-[11px] text-slate-400 mt-0.5"><i class="fa-solid fa-location-dot text-rose-500 mr-1"></i>${u.locations?.nama || '-'}</p>
+            // Kelompokkan unit berdasarkan Nama Barang
+            const groups = {};
+            list.forEach(u => {
+                const namaBarang = u.items?.nama || 'Lainnya';
+                if (!groups[namaBarang]) groups[namaBarang] = [];
+                groups[namaBarang].push(u);
+            });
+
+            container.innerHTML = Object.entries(groups).map(([namaBarang, units]) => {
+                const allGroupChecked = units.every(u => selectedBarcodeUnitIds.has(u.id));
+                const rowsHtml = units.map(u => {
+                    const checked = selectedBarcodeUnitIds.has(u.id);
+                    const isExpanded = expandedBarcodeUnitId === u.id;
+                    const kondisiBadge = u.kondisi === 'Baik'
+                        ? '<span class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"><i class="fa-solid fa-circle-check mr-1"></i>Baik</span>'
+                        : '<span class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/20"><i class="fa-solid fa-triangle-exclamation mr-1"></i>' + (u.kondisi || '-') + '</span>';
+
+                    return `
+                        <div class="transition ${checked ? 'bg-purple-50/70 dark:bg-purple-950/25' : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'}">
+                            <div onclick="toggleExpandBarcodeRow(${u.id})" class="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 cursor-pointer">
+                                <!-- Kiri: Checkbox + Kode Unit + Lokasi -->
+                                <div class="flex items-center gap-3.5 min-w-0">
+                                    <input type="checkbox" ${checked ? 'checked' : ''} onclick="event.stopPropagation(); toggleBarcodeSelect(${u.id})" class="w-4 h-4 accent-purple-600 rounded cursor-pointer shrink-0">
+                                    <div class="min-w-0">
+                                        <p class="font-mono text-sm font-extrabold text-slate-900 dark:text-white tracking-tight">${u.kode_unit}</p>
+                                        <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                            <i class="fa-solid fa-location-dot text-rose-500 mr-1"></i>${u.locations?.nama || '-'}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <!-- Kanan: Badge Kondisi + Panah Lipat + Tombol Cetak -->
+                                <div class="flex items-center gap-2.5 shrink-0">
+                                    ${kondisiBadge}
+                                    <button type="button" onclick="event.stopPropagation(); toggleExpandBarcodeRow(${u.id})" class="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white transition" title="Tampilkan / Sembunyikan QR">
+                                        <i class="fa-solid fa-chevron-down text-xs transition-transform duration-200 ${isExpanded ? 'rotate-180 text-purple-500' : ''}"></i>
+                                    </button>
+                                    <button type="button" onclick="event.stopPropagation(); cetakSatuUnitBarcode(${u.id})" class="w-8 h-8 flex items-center justify-center rounded-lg bg-purple-500/10 hover:bg-purple-500/20 text-purple-600 dark:text-purple-400 transition" title="Cetak 1 Label Stiker">
+                                        <i class="fa-solid fa-print text-xs"></i>
+                                    </button>
+                                </div>
                             </div>
-                            <input type="checkbox" ${checked ? 'checked' : ''} onclick="event.stopPropagation(); toggleBarcodeSelect(${u.id})" class="w-4 h-4 accent-purple-600 rounded cursor-pointer mt-0.5">
+
+                            <!-- Panel QR Tersembunyi (Muncul saat baris diklik) -->
+                            ${isExpanded ? `
+                                <div class="px-5 pb-4 pt-1 flex items-center gap-4 border-t border-dashed border-slate-200 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-950/40">
+                                    <div class="p-2 bg-white rounded-xl border border-slate-200 shadow-xs shrink-0">
+                                        <div id="qr-preview-${u.id}"></div>
+                                    </div>
+                                    <div class="text-xs space-y-1">
+                                        <p class="font-bold text-slate-800 dark:text-slate-200">${u.items?.nama || '-'} (${u.kode_unit})</p>
+                                        <p class="text-slate-500">Lokasi: <b>${u.locations?.nama || '-'}</b> • Status: <b>${u.status || 'Aktif'}</b></p>
+                                        <button type="button" onclick="cetakSatuUnitBarcode(${u.id})" class="mt-1.5 inline-flex items-center gap-1.5 px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-lg transition">
+                                            <i class="fa-solid fa-print"></i> Cetak Stiker Unit Ini
+                                        </button>
+                                    </div>
+                                </div>
+                            ` : ''}
                         </div>
-                        <div class="p-2.5 bg-white rounded-xl border border-slate-100 flex justify-center">
-                            <div id="qr-preview-${u.id}"></div>
+                    `;
+                }).join('');
+
+                return `
+                    <div>
+                        <div class="flex items-center justify-between px-1 mb-2">
+                            <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                ${namaBarang} <span class="text-slate-400 font-semibold">(${units.length} unit)</span>
+                            </p>
+                            <button type="button" onclick="togglePilihGrupBarcode('${namaBarang.replace(/'/g, "\\'")}')" class="text-[11px] font-bold text-purple-600 dark:text-purple-400 hover:underline">
+                                ${allGroupChecked ? 'Batal Pilih Grup' : 'Pilih Semua Grup'}
+                            </button>
+                        </div>
+                        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+                            ${rowsHtml}
                         </div>
                     </div>
                 `;
             }).join('');
 
-            list.forEach(u => {
-                const box = document.getElementById(`qr-preview-${u.id}`);
-                if (box) {
+            if (expandedBarcodeUnitId) {
+                const activeUnit = list.find(u => u.id === expandedBarcodeUnitId);
+                const box = document.getElementById(`qr-preview-${expandedBarcodeUnitId}`);
+                if (activeUnit && box) {
                     new QRCode(box, {
-                        text: u.kode_unit,
-                        width: 88,
-                        height: 88,
+                        text: activeUnit.kode_unit,
+                        width: 90,
+                        height: 90,
                         correctLevel: QRCode.CorrectLevel.M
                     });
                 }
-            });
+            }
 
             updateBarcodeCounter();
+        }
+
+        function toggleExpandBarcodeRow(unitId) {
+            expandedBarcodeUnitId = (expandedBarcodeUnitId === unitId) ? null : unitId;
+            renderBarcodePage();
         }
 
         function toggleBarcodeSelect(unitId) {
@@ -2905,6 +2978,21 @@
             if (pilih) list.forEach(u => selectedBarcodeUnitIds.add(u.id));
             else selectedBarcodeUnitIds.clear();
             renderBarcodePage();
+        }
+
+        function togglePilihGrupBarcode(namaBarang) {
+            const list = getFilteredBarcodeUnits().filter(u => (u.items?.nama || 'Lainnya') === namaBarang);
+            const allChecked = list.every(u => selectedBarcodeUnitIds.has(u.id));
+            list.forEach(u => {
+                if (allChecked) selectedBarcodeUnitIds.delete(u.id);
+                else selectedBarcodeUnitIds.add(u.id);
+            });
+            renderBarcodePage();
+        }
+
+        function cetakSatuUnitBarcode(unitId) {
+            const unit = unitsData.find(u => u.id === unitId);
+            if (unit) cetakDaftarLabelQr([unit]);
         }
 
         function updateBarcodeCounter() {
