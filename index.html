@@ -92,6 +92,10 @@
             </div>
             <form id="formVerifikasi" onsubmit="prosesVerifikasi(event)" class="p-6 space-y-4">
                 <p id="verifyActionDesc" class="text-xs text-slate-500 dark:text-slate-400">Tindakan sensitif ini memerlukan otentikasi ulang. Silakan masukkan kembali <b>password login</b> Anda.</p>
+                <div id="boxVerifyAlasan" class="hidden">
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Alasan Pengarsipan *</label>
+                    <input type="text" id="verifyAlasanInput" placeholder="Misal: Barang rusak total / Diganti tipe baru..." class="w-full px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm outline-none focus:ring-2 focus:ring-amber-500">
+                </div>
                 <div>
                     <input type="password" id="verifyPassword" required placeholder="Masukkan password login Anda..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm outline-none focus:ring-2 focus:ring-rose-500">
                 </div>
@@ -531,13 +535,13 @@
                     <i class="fa-solid fa-qrcode w-5 text-slate-500"></i>
                     <span>Cetak Barcode</span>
                 </a>
-                <a href="#" onclick="gantiHalaman('opname'); return false;" data-page="opname" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 transition border-l-2 border-transparent">
+                <a id="nav-opname" href="#" onclick="gantiHalaman('opname'); return false;" data-page="opname" class="sidebar-link hidden items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 transition border-l-2 border-transparent">
                     <i class="fa-solid fa-camera w-5 text-slate-500"></i>
                     <span>Stock Opname</span>
                 </a>
 
                 <p class="px-3 py-2 mt-4 text-[10px] font-bold text-slate-600 uppercase tracking-wider">Pengaturan</p>
-                <a href="#" onclick="gantiHalaman('users'); return false;" data-page="users" class="sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 transition border-l-2 border-transparent">
+                <a id="nav-users" href="#" onclick="gantiHalaman('users'); return false;" data-page="users" class="sidebar-link hidden items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 transition border-l-2 border-transparent">
                     <i class="fa-solid fa-users w-5 text-slate-500"></i>
                     <span>User Management</span>
                 </a>
@@ -779,6 +783,10 @@
                                         <span id="detailBarangTipe" class="font-semibold uppercase text-blue-600">Tipe</span>
                                     </p>
                                     <p id="detailBarangKeterangan" class="text-xs text-slate-500 dark:text-slate-400 mt-2 hidden"></p>
+                                    <div id="detailBarangArsipBox" class="hidden mt-2.5 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-xs text-amber-800 dark:text-amber-300">
+                                        <i class="fa-solid fa-box-archive mr-1.5 text-amber-600"></i>
+                                        <b>Alasan Diarsipkan:</b> <span id="detailBarangAlasanArsip">-</span>
+                                    </div>
                                 </div>
                             </div>
                             <div class="flex flex-wrap gap-2">
@@ -929,9 +937,9 @@
                         </p>
                     </div>
 
-                    <div id="barcodeGridContainer" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3"></div>
+                    <div id="barcodeAccordionList" class="space-y-5"></div>
                     <div id="barcodeEmptyState" class="hidden bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-10 text-center">
-                        <i class="fa-solid fa-qrcode text-5xl text-slate-200 dark:text-slate-700 mb-3"></i>
+                        <i class="fa-solid fa-qrcode text-4xl text-slate-200 dark:text-slate-700 mb-2"></i>
                         <p class="text-slate-500 text-sm font-medium">Tidak ada unit aset yang cocok dengan filter.</p>
                     </div>
                 </div>
@@ -1059,9 +1067,8 @@
                             </div>
                         </div>
                     </div>
-                </div>
 
-                <!-- RIWAYAT BERITA ACARA AUDIT OPNAME -->
+                    <!-- RIWAYAT BERITA ACARA AUDIT OPNAME -->
                     <div class="mt-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
                         <div class="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                             <div>
@@ -1090,6 +1097,7 @@
                             </table>
                         </div>
                     </div>
+                </div>
                 
                 <!-- HALAMAN: USER MANAGEMENT -->
                 <div id="page-users" class="page">
@@ -1228,6 +1236,10 @@
         };
 
         async function gantiHalaman(page) {
+            if (!currentUser && (page === 'opname' || page === 'users')) {
+                showToast('Menu ini hanya tersedia setelah login.', 'info');
+                page = 'dashboard';
+            }
             if (halamanAktif === 'opname' && page !== 'opname') {
                 await hentikanKameraOpname();
             }
@@ -1325,6 +1337,20 @@
                 badge.innerHTML = '<i class="fa-solid fa-globe text-emerald-500 mr-1"></i> Mode Tamu (Read-Only)';
             }
 
+            const navOpname = document.getElementById('nav-opname');
+            const navUsers = document.getElementById('nav-users');
+            if (navOpname) {
+                navOpname.classList.toggle('hidden', !currentUser);
+                navOpname.classList.toggle('flex', Boolean(currentUser));
+            }
+            if (navUsers) {
+                navUsers.classList.toggle('hidden', !currentUser);
+                navUsers.classList.toggle('flex', Boolean(currentUser));
+            }
+            if (!currentUser && (halamanAktif === 'opname' || halamanAktif === 'users')) {
+                gantiHalaman('dashboard');
+            }
+
             const isDetailArsip = barangDetailAktif?.status === 'Arsip';
             const actionBtnIds = [
                 'btnTambahUnit',
@@ -1392,18 +1418,39 @@
             await cekSesiAktif();
         }
 
-        function mintaVerifikasiKeamanan(deskripsi, callback) {
+        let requireVerifyReason = false;
+
+        function mintaVerifikasiKeamanan(deskripsi, callback, wajibAlasan = false) {
             if (!currentUser) return showToast("Silakan login terlebih dahulu!", "error");
             pendingVerifiedAction = callback;
+            requireVerifyReason = wajibAlasan;
+
             document.getElementById('verifyActionDesc').innerHTML = deskripsi + '<br><span class="text-[11px] text-slate-400">Masukkan kembali <b>password login</b> Anda untuk melanjutkan.</span>';
             document.getElementById('verifyPassword').value = '';
+
+            const boxAlasan = document.getElementById('boxVerifyAlasan');
+            const inputAlasan = document.getElementById('verifyAlasanInput');
+            if (boxAlasan && inputAlasan) {
+                inputAlasan.value = '';
+                boxAlasan.classList.toggle('hidden', !wajibAlasan);
+                inputAlasan.required = wajibAlasan;
+            }
+
             bukaModal('modalVerifikasi');
-            setTimeout(() => document.getElementById('verifyPassword').focus(), 150);
+            setTimeout(() => {
+                if (wajibAlasan && inputAlasan) inputAlasan.focus();
+                else document.getElementById('verifyPassword').focus();
+            }, 150);
         }
 
         async function prosesVerifikasi(e) {
             e.preventDefault();
             if (!currentUser) return showToast("Sesi tidak valid", "error");
+
+            const alasan = (document.getElementById('verifyAlasanInput')?.value || '').trim();
+            if (requireVerifyReason && !alasan) {
+                return showToast("Alasan pengarsipan wajib diisi!", "error");
+            }
 
             const pwd = document.getElementById('verifyPassword').value;
             const btn = document.getElementById('btnVerify');
@@ -1422,7 +1469,7 @@
                 if (typeof pendingVerifiedAction === 'function') {
                     const actionToRun = pendingVerifiedAction;
                     pendingVerifiedAction = null;
-                    await actionToRun();
+                    await actionToRun(alasan);
                 }
             } catch (err) {
                 showToast(err.message, "error");
@@ -1444,8 +1491,12 @@
                 const { data: lokData } = await supabaseClient.from('locations').select('id, nama').order('nama');
                 daftarLokasi = lokData || [];
 
-                const { data: itemStatusRows } = await supabaseClient.from('items').select('id, status');
-                const statusMap = new Map((itemStatusRows || []).map(r => [r.id, r.status || 'Aktif']));
+                let { data: itemStatusRows, error: statusErr } = await supabaseClient.from('items').select('id, status, alasan_arsip');
+                if (statusErr) {
+                    const fallback = await supabaseClient.from('items').select('id, status');
+                    itemStatusRows = fallback.data;
+                }
+                const statusMap = new Map((itemStatusRows || []).map(r => [r.id, r]));
 
                 const { data: invData, error: invErr } = await supabaseClient.from('v_ringkasan_barang').select('*').order('kode_barang');
                 if (invErr) throw invErr;
@@ -1464,7 +1515,8 @@
                     unitRusak: item.unit_rusak || 0,
                     isBbm: item.is_bbm,
                     keterangan: item.keterangan || '',
-                    status: statusMap.get(item.id) || item.status || 'Aktif'
+                    status: statusMap.get(item.id)?.status || item.status || 'Aktif',
+                    alasanArsip: statusMap.get(item.id)?.alasan_arsip || ''
                 }));
 
                 inventoryData = allItems.filter(i => i.status !== 'Arsip');
@@ -1672,7 +1724,10 @@
                     : `${formatNumber(i.stok)} <span class="text-xs font-normal text-slate-400">${i.satuan}</span>`;
 
                 const status = modeMasterSaatIni === 'ARSIP'
-                    ? '<span class="px-2 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"><i class="fa-solid fa-box-archive mr-1"></i>Diarsipkan</span>'
+                    ? `<div class="inline-flex flex-col items-center">
+                           <span class="px-2 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"><i class="fa-solid fa-box-archive mr-1"></i>Diarsipkan</span>
+                           ${i.alasanArsip ? `<span class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 max-w-[180px] truncate" title="${i.alasanArsip}">${i.alasanArsip}</span>` : ''}
+                       </div>`
                     : (i.tipe === 'aset'
                         ? `<span class="px-2 py-0.5 rounded text-xs font-medium bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400">${i.unitBaik} Baik</span>`
                         : (isLow
@@ -2566,6 +2621,16 @@
                 ketEl.classList.add('hidden');
             }
 
+            const arsipBox = document.getElementById('detailBarangArsipBox');
+            if (arsipBox) {
+                if (barang.status === 'Arsip') {
+                    document.getElementById('detailBarangAlasanArsip').textContent = barang.alasanArsip || 'Tidak ada catatan alasan';
+                    arsipBox.classList.remove('hidden');
+                } else {
+                    arsipBox.classList.add('hidden');
+                }
+            }
+
             terapkanHakAkses();
             renderUnitBarangDetail();
             muatRiwayatBarangDetail(itemId);
@@ -2774,29 +2839,55 @@
         function bukaHapusBarang() {
             if (!canEdit() || !barangDetailAktif) return;
             const target = barangDetailAktif;
-            mintaVerifikasiKeamanan(`Anda akan mengarsipkan barang <b>${target.nama} (${target.kode})</b>. Data historis transaksi tetap tersimpan untuk audit.`, async () => {
-                try {
-                    const { error } = await supabaseClient
-                        .from('items')
-                        .update({ status: 'Arsip' })
-                        .eq('id', target.itemId);
-                    if (error) throw error;
-                    showToast(`Barang "${target.nama}" dipindahkan ke Arsip.`, 'success');
-                    await muatDataDariSupabase();
-                    gantiHalaman('master');
-                } catch (err) {
-                    showToast('Gagal mengarsipkan barang: ' + err.message, 'error');
-                }
-            });
+            mintaVerifikasiKeamanan(
+                `Anda akan mengarsipkan barang <b>${target.nama} (${target.kode})</b>. Data historis transaksi tetap tersimpan untuk audit.`,
+                async (alasanArsip) => {
+                    try {
+                        let { error } = await supabaseClient
+                            .from('items')
+                            .update({
+                                status: 'Arsip',
+                                alasan_arsip: alasanArsip,
+                                tgl_arsip: new Date().toISOString()
+                            })
+                            .eq('id', target.itemId);
+                        if (error && String(error.message || '').includes('alasan_arsip')) {
+                            const fallback = await supabaseClient
+                                .from('items')
+                                .update({ status: 'Arsip' })
+                                .eq('id', target.itemId);
+                            error = fallback.error;
+                        }
+                        if (error) throw error;
+                        showToast(`Barang "${target.nama}" dipindahkan ke Arsip.`, 'success');
+                        await muatDataDariSupabase();
+                        gantiHalaman('master');
+                    } catch (err) {
+                        showToast('Gagal mengarsipkan barang: ' + err.message, 'error');
+                    }
+                },
+                true
+            );
         }
 
         async function bukaPulihkanBarang() {
             if (!canEdit() || !barangDetailAktif) return;
             try {
-                const { error } = await supabaseClient
+                let { error } = await supabaseClient
                     .from('items')
-                    .update({ status: 'Aktif' })
+                    .update({
+                        status: 'Aktif',
+                        alasan_arsip: null,
+                        tgl_arsip: null
+                    })
                     .eq('id', barangDetailAktif.itemId);
+                if (error && String(error.message || '').includes('alasan_arsip')) {
+                    const fallback = await supabaseClient
+                        .from('items')
+                        .update({ status: 'Aktif' })
+                        .eq('id', barangDetailAktif.itemId);
+                    error = fallback.error;
+                }
                 if (error) throw error;
                 showToast(`Barang "${barangDetailAktif.nama}" kembali aktif!`, 'success');
                 await muatDataDariSupabase();
@@ -2891,7 +2982,11 @@ let expandedBarcodeUnitId = null;
                                 <div class="flex items-center gap-3.5 min-w-0">
                                     <input type="checkbox" ${checked ? 'checked' : ''} onclick="event.stopPropagation(); toggleBarcodeSelect(${u.id})" class="w-4 h-4 accent-purple-600 rounded cursor-pointer shrink-0">
                                     <div class="min-w-0">
-                                        <p class="font-mono text-sm font-extrabold text-slate-900 dark:text-white tracking-tight">${u.kode_unit}</p>
+                                        <div class="flex items-center gap-2 flex-wrap">
+                                            <span class="font-mono text-sm font-extrabold text-slate-900 dark:text-white tracking-tight">${u.kode_unit}</span>
+                                            <span class="text-slate-400 dark:text-slate-600 text-xs">•</span>
+                                            <span class="text-sm font-semibold text-slate-700 dark:text-slate-200 truncate">${u.items?.nama || '-'}</span>
+                                        </div>
                                         <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
                                             <i class="fa-solid fa-location-dot text-rose-500 mr-1"></i>${u.locations?.nama || '-'}
                                         </p>
