@@ -27,7 +27,11 @@
         /* Print Styles khusus Label QR Barcode */
         @media print {
             body * { visibility: hidden !important; }
-            #printQrArea, #printQrArea * { visibility: visible !important; }
+            #printQrArea, #printQrArea * {
+                visibility: visible !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
             #printQrArea {
                 position: fixed !important;
                 left: 0 !important;
@@ -38,16 +42,20 @@
                 padding: 8mm !important;
                 display: grid !important;
                 grid-template-columns: repeat(3, 1fr) !important;
-                gap: 6mm !important;
+                gap: 5mm !important;
             }
             .qr-label-card {
-                border: 1.5px solid #0f172a !important;
-                border-radius: 6px !important;
-                padding: 4mm !important;
+                border: 1.5px solid #334155 !important;
+                border-radius: 10px !important;
+                padding: 3.5mm 4mm !important;
                 page-break-inside: avoid !important;
                 break-inside: avoid !important;
                 background: #ffffff !important;
                 color: #000000 !important;
+                display: flex !important;
+                align-items: center !important;
+                justify-content: space-between !important;
+                gap: 3mm !important;
             }
         }
     </style>
@@ -1746,9 +1754,25 @@
             }).join('');
         }
 
+        function generateNextKodeBarang() {
+            const semuaBarang = [...inventoryData, ...archivedInventoryData];
+            let maxNum = 0;
+
+            semuaBarang.forEach(item => {
+                const match = String(item.kode || '').toUpperCase().match(/^MDI-(\d+)$/);
+                if (match) {
+                    const num = parseInt(match[1], 10);
+                    if (num > maxNum) maxNum = num;
+                }
+            });
+
+            return `MDI-${String(maxNum + 1).padStart(3, '0')}`;
+        }
+
         function bukaModalTambahBarang() {
             if (!canEdit()) return showToast('Anda tidak memiliki akses', 'error');
             document.getElementById('formTambahBarang').reset();
+            document.getElementById('addBarangKode').value = generateNextKodeBarang();
 
             const selKat = document.getElementById('addBarangKategori');
             selKat.innerHTML = daftarKategori.length
@@ -3109,13 +3133,21 @@ let expandedBarcodeUnitId = null;
         function cetakDaftarLabelQr(unitList) {
             const printArea = document.getElementById('printQrArea');
             printArea.innerHTML = unitList.map((u, idx) => `
-                <div class="qr-label-card flex items-center gap-3">
-                    <div id="print-qr-item-${idx}" class="shrink-0"></div>
-                    <div class="min-w-0">
-                        <p class="text-[9px] font-bold uppercase tracking-wider text-slate-500">MDI INVENTARIS</p>
-                        <p class="font-mono text-sm font-black text-black leading-tight mt-0.5">${u.kode_unit}</p>
-                        <p class="text-[11px] font-bold text-black truncate mt-0.5">${u.items?.nama || '-'}</p>
-                        <p class="text-[10px] text-slate-700 truncate mt-0.5">${u.locations?.nama || '-'}</p>
+                <div class="qr-label-card">
+                    <div class="flex items-center gap-3 min-w-0 flex-1">
+                        <div id="print-qr-item-${idx}" class="shrink-0"></div>
+                        <div class="min-w-0 leading-tight">
+                            <p class="text-[8.5px] font-extrabold uppercase tracking-wide text-slate-900">MULAI DARI INDONESIA</p>
+                            <p class="font-mono text-[13px] font-black text-black mt-0.5">${u.kode_unit}</p>
+                            <p class="text-[10.5px] font-semibold text-slate-900 truncate mt-0.5">${u.items?.nama || '-'}</p>
+                            <p class="text-[9.5px] text-slate-600 truncate mt-0.5">${u.locations?.nama || '-'}</p>
+                        </div>
+                    </div>
+                    <div class="shrink-0 pl-1">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <path d="M5.5 6.5L11 12L5.5 17.5" stroke="#E11D48" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+                            <path d="M13 6.5L18.5 12L13 17.5" stroke="#E11D48" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
                     </div>
                 </div>
             `).join('');
@@ -3125,8 +3157,8 @@ let expandedBarcodeUnitId = null;
                 if (el) {
                     new QRCode(el, {
                         text: u.kode_unit,
-                        width: 76,
-                        height: 76,
+                        width: 68,
+                        height: 68,
                         correctLevel: QRCode.CorrectLevel.M
                     });
                 }
